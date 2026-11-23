@@ -222,6 +222,60 @@ def test_obter_dados_unidade_retorna_none_para_404(settings: Any) -> None:
     assert dados is None
 
 
+def test_obter_cargos_envia_requisicao_esperada(settings: Any) -> None:
+    """Consulta o catálogo bruto de cargos da EOL."""
+    _configurar_ambiente(settings)
+    payload = [{"codigoCargo": TEST_CARGO, "nomeCargo": "Professor"}]
+    session = FakeSession(FakeResponse(status_code=200, data=payload))
+
+    dados = EolClient(session=session).obter_cargos()
+
+    assert dados == payload
+    assert session.request_args == {
+        "method": "GET",
+        "url": "https://eol.exemplo.gov.br/api/cargos/",
+        "headers": {"x-api-eol-key": "api-key"},
+        "timeout": (5, 60),
+    }
+
+
+def test_obter_cargos_rejeita_404(settings: Any) -> None:
+    """Trata HTTP 404 como indisponibilidade da integração."""
+    _configurar_ambiente(settings)
+    session = FakeSession(FakeResponse(status_code=404, data={}))
+
+    with pytest.raises(EolIndisponivelError) as erro:
+        EolClient(session=session).obter_cargos()
+
+    assert erro.value.status_code == 404
+
+
+def test_obter_cargos_rejeita_resposta_que_nao_seja_lista(
+    settings: Any,
+) -> None:
+    """Rejeita respostas da EOL fora do contrato de lista JSON."""
+    _configurar_ambiente(settings)
+    session = FakeSession(FakeResponse(status_code=200, data={}))
+
+    with pytest.raises(EolContratoError):
+        EolClient(session=session).obter_cargos()
+
+
+def test_obter_cargos_ignora_itens_que_nao_sejam_objetos(
+    settings: Any,
+) -> None:
+    """Ignora itens que não sejam objetos JSON."""
+    _configurar_ambiente(settings)
+    cargo = {"codigoCargo": TEST_CARGO, "nomeCargo": "Professor"}
+    session = FakeSession(
+        FakeResponse(status_code=200, data=[None, cargo])
+    )
+
+    dados = EolClient(session=session).obter_cargos()
+
+    assert dados == [cargo]
+
+
 def test_obter_funcionarios_por_cargo_retorna_lista(settings: Any) -> None:
     """Devolve a lista bruta de funcionarios no cargo informado."""
     _configurar_ambiente(settings)

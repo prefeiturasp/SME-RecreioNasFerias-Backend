@@ -49,6 +49,7 @@ class FakeClient:
         turmas: dict[int, dict[str, Any]] | None = None,
         servidor: dict[str, Any] | None = None,
         falha_servidor: EolError | None = None,
+        cargos: list[dict[str, Any]] | None = None,
     ) -> None:
         """Inicializa o fake com os payloads que serão devolvidos."""
         self.unidades = unidades or []
@@ -64,6 +65,7 @@ class FakeClient:
         self.turmas = turmas or {}
         self.servidor = servidor
         self.falha_servidor = falha_servidor
+        self.cargos = cargos
         self.calls_obter_dados: list[str] = []
         self.calls_obter_diretor: list[tuple[str, int]] = []
         self.calls_alunos_por_cpf: list[str] = []
@@ -142,6 +144,10 @@ class FakeClient:
             raise self.falha_servidor
         return self.servidor
 
+    def obter_cargos(self) -> list[dict[str, Any]] | None:
+        """Devolve o catálogo de cargos configurado."""
+        return self.cargos
+
 
 def _unidade_bruta(codigo: str, sigla: str) -> dict[str, Any]:
     """Monta um item de catalogo bruto para os testes."""
@@ -153,6 +159,15 @@ def _unidade_bruta(codigo: str, sigla: str) -> dict[str, Any]:
         "siglaDRE": "IP",
         "codigoDRE": "10",
     }
+
+
+def test_listar_cargos_delega_para_o_client() -> None:
+    """Retorna o catálogo bruto fornecido pelo client EOL."""
+    cargos = [{"codigoCargo": 123, "nomeCargo": "Teste"}]
+
+    resultado = EolAdapter(client=FakeClient(cargos=cargos)).listar_cargos()
+
+    assert resultado == cargos
 
 
 def test_listar_tipos_escola_normaliza_catalogo() -> None:
