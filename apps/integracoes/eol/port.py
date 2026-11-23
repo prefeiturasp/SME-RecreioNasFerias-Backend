@@ -110,6 +110,13 @@ class AlunoEol:
     desc_ciclo_ensino: str
     data_atualizacao_tabela: str
 
+@dataclass(frozen=True, slots=True)
+class CargoEol:
+    """Cargo normalizado a partir da consulta EOL."""
+
+    codigo_cargo: int
+    descricao_cargo: str
+
 
 @dataclass(frozen=True, slots=True)
 class InformacoesAlunoEol:
@@ -311,3 +318,7 @@ class EolPort(ABC):
         Returns:
             Servidor normalizado, com a lista de cargos.
         """
+
+    @abstractmethod
+    def listar_cargos(self) -> list[CargoEol] | None:
+        """Lista todos os cargos."""

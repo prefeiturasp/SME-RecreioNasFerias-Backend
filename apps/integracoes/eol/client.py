@@ -376,11 +376,6 @@ class EolClient:
         Returns:
             Payload bruto ou ``None`` quando o servidor não existe
             (HTTP 404).
-
-        Raises:
-            EolConfigError: Quando a configuração obrigatória estiver ausente.
-            EolIndisponivelError: Quando houver erro de rede ou HTTP 4xx/5xx.
-            EolContratoError: Quando a resposta não seguir o contrato esperado.
         """
         self._validar_configuracao()
         codigo = str(codigo_rf).strip()
@@ -401,6 +396,29 @@ class EolClient:
                 f"Dados do servidor {codigo} em formato inesperado."
             )
         return dados
+    
+    def obter_cargos(self) -> list[dict[str, Any]]:
+        """Consulta todos os cargos.
+
+        Returns:
+            Lista bruta retornada pela integração.
+
+        Raises:
+            EolConfigError: Quando a configuração obrigatória estiver ausente.
+            EolIndisponivelError: Quando houver erro de rede ou HTTP 4xx/5xx.
+            EolContratoError: Quando a resposta não seguir o contrato esperado.
+        """
+        self._validar_configuracao()
+        url = f"{settings.AUTH_API_BASE_URL}/api/cargos/"
+        response = self._requisicao("GET", url)
+
+        self._garantir_sucesso_http(response, "obter cargos")
+        dados = self._parse_json(response)
+        if not isinstance(dados, list):
+            raise EolContratoError(
+                "Cargos em formato inesperado."
+            )
+        return [item for item in dados if isinstance(item, dict)]
 
     def _requisicao(self, metodo: str, url: str) -> ResponseLike:
         """Executa a requisição HTTP tratando falhas de rede."""

@@ -9,6 +9,7 @@ from apps.core.api.views.auth import (
     RefreshView,
     VerifyView,
 )
+from apps.core.api.views.cargos import CargosView
 from apps.core.api.views.health import HealthCheckView
 from apps.core.api.views.perfis import PerfisView
 
@@ -17,6 +18,7 @@ app_name = "core"
 urlpatterns = [
     path("health/", HealthCheckView.as_view(), name="health"),
     path("perfis/", PerfisView.as_view(), name="perfis"),
+    path("servidores/cargos/", CargosView.as_view(), name="servidores-cargos"),
     path("auth/login/", LoginView.as_view(), name="auth-login"),
     path("auth/token/refresh/", RefreshView.as_view(), name="auth-refresh"),
     path("auth/token/verify/", VerifyView.as_view(), name="auth-verify"),
