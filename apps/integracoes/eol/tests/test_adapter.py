@@ -1279,12 +1279,13 @@ def test_consultar_servidor_nao_esconde_flag_que_nao_e_bool() -> None:
 def test_consultar_servidor_rejeita_rf_ausente() -> None:
     """HTTP 404 vira a mensagem de servidor não encontrado."""
     client = FakeClient()
+    adapter = EolAdapter(client=client)
 
     with pytest.raises(
         ServidorNaoEncontradoError,
         match="Não foi possível encontrar o servidor com o RF informado.",
     ):
-        EolAdapter(client=client).consultar_servidor("8080640")
+        adapter.consultar_servidor("8080640")
 
 
 def test_consultar_servidor_rejeita_inexistente_na_eol() -> None:
@@ -1293,24 +1294,26 @@ def test_consultar_servidor_rejeita_inexistente_na_eol() -> None:
     bruto["inexistenteEol"] = True
     bruto["nome"] = "VANIA FERREIRA DA SILVA CANEKI"
     client = FakeClient(servidor=bruto)
+    adapter = EolAdapter(client=client)
 
     with pytest.raises(
         ServidorNaoEncontradoError,
         match="Não foi possível encontrar o servidor com o RF informado.",
     ):
-        EolAdapter(client=client).consultar_servidor("8080640")
+        adapter.consultar_servidor("8080640")
 
 
 def test_consultar_servidor_traduz_falha_de_rede() -> None:
     """Falha da fonte vira mensagem estável e preserva a causa."""
     origem = EolIndisponivelError("falha de rede")
     client = FakeClient(falha_servidor=origem)
+    adapter = EolAdapter(client=client)
 
     with pytest.raises(
         ConsultaServidorIndisponivelError,
         match="A consulta não pôde ser realizada. Tente novamente.",
     ) as contexto:
-        EolAdapter(client=client).consultar_servidor("8080640")
+        adapter.consultar_servidor("8080640")
 
     assert contexto.value.__cause__ is origem
 
@@ -1319,12 +1322,13 @@ def test_consultar_servidor_traduz_contrato_invalido() -> None:
     """Corpo fora do contrato também permite nova tentativa."""
     origem = EolContratoError("formato inesperado")
     client = FakeClient(falha_servidor=origem)
+    adapter = EolAdapter(client=client)
 
     with pytest.raises(
         ConsultaServidorIndisponivelError,
         match="A consulta não pôde ser realizada. Tente novamente.",
     ) as contexto:
-        EolAdapter(client=client).consultar_servidor("8080640")
+        adapter.consultar_servidor("8080640")
 
     assert contexto.value.__cause__ is origem
 
@@ -1334,6 +1338,7 @@ def test_consultar_servidor_propaga_erro_de_configuracao() -> None:
     client = FakeClient(
         falha_servidor=EolConfigError("AUTH_API_BASE_URL nao configurada.")
     )
+    adapter = EolAdapter(client=client)
 
     with pytest.raises(EolConfigError, match="AUTH_API_BASE_URL"):
-        EolAdapter(client=client).consultar_servidor("8080640")
+        adapter.consultar_servidor("8080640")
