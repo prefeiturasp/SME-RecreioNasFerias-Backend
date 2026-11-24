@@ -13,12 +13,16 @@ from apps.core.api.serializers.perfil_serializer import (
     PermissaoPerfilSerializer,
 )
 from apps.core.api.serializers.usuario_serializer import (
+    CargoConsultaSerializer,
     CargoPermitidoResumoSerializer,
+    ServidorConsultaSerializer,
+    UsuarioCadastroSerializer,
     UsuarioFiltroSerializer,
     UsuarioListagemSerializer,
 )
 
 __all__ = [
+    "CargoConsultaSerializer",
     "CargoSerializer",
     "CargoPermitidoResumoSerializer",
     "LoginRequestSerializer",
@@ -27,7 +31,9 @@ __all__ = [
     "PerfilSerializer",
     "PermissaoPerfilSerializer",
     "RefreshResponseSerializer",
+    "ServidorConsultaSerializer",
     "TokenVerifyRequestSerializer",
+    "UsuarioCadastroSerializer",
     "UsuarioFiltroSerializer",
-    "UsuarioListagemSerializer"
+    "UsuarioListagemSerializer",
 ]
