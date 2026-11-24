@@ -57,6 +57,7 @@ class UsuarioListagemSerializer(serializers.ModelSerializer):
             "nome_completo",
             "email",
             "cpf",
+            "unidade_lotacao",
             "cargo",
             "perfis",
         )

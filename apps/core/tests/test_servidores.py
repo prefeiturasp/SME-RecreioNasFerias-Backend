@@ -71,6 +71,7 @@ def test_filtra_usuarios_por_todos_os_parametros(
         nome_completo="Ana da Silva",
         email="ana.silva@example.org",
         cpf="12345678901",
+        unidade_lotacao="COCEU",
         cargo_permitido=cargo,
     )
     usuario.groups.add(perfil)
@@ -100,6 +101,7 @@ def test_filtra_usuarios_por_todos_os_parametros(
             "nome_completo": "Ana da Silva",
             "email": "ana.silva@example.org",
             "cpf": "12345678901",
+            "unidade_lotacao": "COCEU",
             "cargo": {
                 "uuid": str(cargo.uuid),
                 "codigo_cargo": cargo.codigo_cargo,
@@ -149,6 +151,9 @@ def test_filtra_usuarios_por_unidade_lotacao(
     assert response.status_code == status.HTTP_200_OK
     assert response.data["count"] == 1
     assert response.data["results"][0]["uuid"] == str(esperado.uuid)
+    assert response.data["results"][0]["unidade_lotacao"] == (
+        "COORDENADORIA COCEU"
+    )
 
 
 def _consulta_ana(
@@ -258,6 +263,7 @@ def test_cadastra_servidor_com_perfil_e_cargo_permitido(
     assert response.data["nome_completo"] == "ANA SILVA"
     assert response.data["email"] == "ana@example.org"
     assert response.data["cpf"] == "12345678901"
+    assert response.data["unidade_lotacao"] == "COCEU"
     assert response.data["cargo"]["codigo_cargo"] == cargo.codigo_cargo
     assert response.data["perfis"] == [
         {"codigo": "GESTOR_DICEU", "nome": "Gestor DICEU"}
