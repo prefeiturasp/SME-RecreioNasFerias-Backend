@@ -1,12 +1,51 @@
 """Casos de uso e consultas do domínio de usuários."""
 
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
 
-from apps.core.models import Usuario
+from apps.core.models import CargoPermitido, Usuario
+from apps.core.validators import (
+    MENSAGEM_SERVIDOR_DUPLICADO,
+    validar_rf_informado,
+    validar_servidor_nao_cadastrado,
+    validar_tipo_perfil,
+)
+from apps.integracoes.eol.adapter import EolAdapter
+from apps.integracoes.eol.port import EolPort, ServidorEol
+
+
+@dataclass(frozen=True, slots=True)
+class ServidorConsultado:
+    """Dados do servidor localizado na EOL para o cadastro."""
+
+    rf: str
+    nome_completo: str
+    unidade_lotacao: str
+    codigo_cargo: int | None
+    descricao_cargo: str | None
+    email: str
+    cpf: str
 
 
 class UsuarioService:
-    """Consulta usuários locais aplicando filtros de listagem."""
+    """Consulta a EOL, lista usuários locais e cadastra um servidor."""
+
+    def __init__(self, eol: EolPort | None = None) -> None:
+        """Inicializa o serviço com a porta de integração opcional."""
+        self._eol = eol
+
+    @property
+    def eol(self) -> EolPort:
+        """Cria o adaptador EOL apenas quando a consulta é necessária."""
+        if self._eol is None:
+            self._eol = EolAdapter()
+        return self._eol
 
     def listar(
         self,
@@ -16,6 +55,7 @@ class UsuarioService:
         cargo: int | None = None,
         perfil_acesso: str | None = None,
         email: str | None = None,
+        unidade_lotacao: str | None = None,
     ) -> QuerySet[Usuario]:
         """Lista usuários com os filtros informados combinados por AND."""
         consulta = (
@@ -36,5 +76,74 @@ class UsuarioService:
             consulta = consulta.filter(groups__name=perfil_acesso)
         if email:
             consulta = consulta.filter(email__icontains=email.strip())
+        if unidade_lotacao:
+            consulta = consulta.filter(
+                unidade_lotacao__icontains=unidade_lotacao.strip()
+            )
 
         return consulta
+
+    def consultar_por_rf(self, rf: str | None) -> ServidorConsultado:
+        """Recupera na EOL o servidor do RF informado."""
+        rf_informado = validar_rf_informado(rf)
+        servidor = self.eol.consultar_servidor(rf_informado)
+        return self._montar_consulta(rf_informado, servidor)
+
+    def criar(self, *, rf: str | None, tipo_perfil: str | None) -> Usuario:
+        """Cadastra o servidor localizado na EOL no perfil informado."""
+        codigo_perfil = validar_tipo_perfil(tipo_perfil)
+        grupo = Group.objects.get(name=codigo_perfil)
+        rf_informado = validar_rf_informado(rf)
+        validar_servidor_nao_cadastrado(rf_informado)
+        consulta = self.consultar_por_rf(rf_informado)
+
+        usuario = Usuario(
+            username=rf_informado,
+            rf=rf_informado,
+            nome_completo=consulta.nome_completo,
+            email=consulta.email,
+            cpf=consulta.cpf,
+            unidade_lotacao=consulta.unidade_lotacao,
+            cargo_permitido=self._obter_cargo_permitido(consulta.codigo_cargo),
+            is_active=True,
+        )
+        usuario.set_unusable_password()
+        try:
+            with transaction.atomic():
+                usuario.save()
+                usuario.groups.add(grupo)
+        except IntegrityError as exc:
+            raise ValidationError(
+                {"rf": MENSAGEM_SERVIDOR_DUPLICADO}
+            ) from exc
+        return (
+            Usuario.objects.select_related("cargo_permitido")
+            .prefetch_related("groups")
+            .get(pk=usuario.pk)
+        )
+
+    @staticmethod
+    def _montar_consulta(
+        rf_informado: str,
+        servidor: ServidorEol,
+    ) -> ServidorConsultado:
+        """Usa o primeiro cargo como lotação e cargo exibidos."""
+        cargo = servidor.cargos[0] if servidor.cargos else None
+        return ServidorConsultado(
+            rf=servidor.rf or rf_informado,
+            nome_completo=servidor.nome,
+            unidade_lotacao=cargo.descricao_unidade if cargo else "",
+            codigo_cargo=cargo.codigo_cargo if cargo else None,
+            descricao_cargo=cargo.descricao_cargo if cargo else None,
+            email=servidor.email,
+            cpf=servidor.cpf,
+        )
+
+    @staticmethod
+    def _obter_cargo_permitido(
+        codigo_cargo: int | None,
+    ) -> CargoPermitido | None:
+        """Liga o cargo somente quando ele já está na whitelist local."""
+        if not codigo_cargo:
+            return None
+        return CargoPermitido.objects.filter(codigo_cargo=codigo_cargo).first()
