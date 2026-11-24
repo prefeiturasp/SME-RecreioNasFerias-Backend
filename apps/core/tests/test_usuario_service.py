@@ -1,11 +1,23 @@
 """Testes das consultas do serviço de usuários."""
 
+from typing import cast
+
 import pytest
 from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError
 
 from apps.core.models import CargoPermitido, Usuario
 from apps.core.services import UsuarioService
+from apps.core.services.usuario_service import ServidorConsultado
+from apps.core.validators import (
+    MENSAGEM_CARGO_INVALIDO,
+    MENSAGEM_PERFIL_INDISPONIVEL,
+    MENSAGEM_PERFIL_INVALIDO,
+    MENSAGEM_SERVIDOR_DUPLICADO,
+)
 from apps.factories import CargoPermitidoFactory, UsuarioFactory
+from apps.integracoes.eol.exceptions import ServidorNaoEncontradoError
+from apps.integracoes.eol.port import CargoServidorEol, EolPort, ServidorEol
 
 pytestmark = pytest.mark.django_db
 
@@ -36,7 +48,7 @@ def test_listar_sem_filtros_ordena_por_nome_rf_e_pk() -> None:
 
 
 def test_listar_aplica_cada_filtro_e_combina_todos_por_and() -> None:
-    """Aplica filtros individuais e retorna apenas a combinação correspondente."""
+    """Aplica cada filtro e só devolve a combinação correspondente."""
     cargo = CargoPermitidoFactory.create(codigo_cargo=123)
     outro_cargo = CargoPermitidoFactory.create(codigo_cargo=456)
     perfil = "GESTOR_DICEU"
@@ -93,3 +105,242 @@ def test_listar_aplica_cada_filtro_e_combina_todos_por_and() -> None:
             email=" EXAMPLE.COM ",
         )
     ) == [esperado]
+
+
+def test_listar_filtra_unidade_lotacao_por_trecho() -> None:
+    """Encontra a lotação por substring, ignorando maiúsculas e bordas."""
+    esperado = UsuarioFactory.create(
+        nome_completo="Ana",
+        rf="RF-LOT-1",
+        unidade_lotacao="COORDENADORIA COCEU",
+    )
+    outro = UsuarioFactory.create(
+        nome_completo="Bruno",
+        rf="RF-LOT-2",
+        unidade_lotacao="DICEU",
+    )
+    criados = {esperado.pk, outro.pk}
+
+    resultado = [
+        usuario
+        for usuario in UsuarioService().listar(unidade_lotacao=" coceu ")
+        if usuario.pk in criados
+    ]
+
+    assert resultado == [esperado]
+
+
+def test_listar_aceita_cargo_textual_e_ignora_valor_vazio() -> None:
+    """Converte o código enviado como texto e não filtra cargo em branco."""
+    cargo = CargoPermitidoFactory.create(codigo_cargo=321)
+    esperado = UsuarioFactory.create(
+        nome_completo="Carla",
+        rf="RF-CARGO-1",
+        cargo_permitido=cargo,
+    )
+    outro = UsuarioFactory.create(
+        nome_completo="Diego",
+        rf="RF-CARGO-2",
+    )
+    criados = {esperado.pk, outro.pk}
+    service = UsuarioService()
+
+    com_cargo = [
+        usuario
+        for usuario in service.listar(cargo=" 321 ")
+        if usuario.pk in criados
+    ]
+    sem_cargo = [
+        usuario
+        for usuario in service.listar(cargo="   ")
+        if usuario.pk in criados
+    ]
+
+    assert com_cargo == [esperado]
+    assert sem_cargo == [esperado, outro]
+
+
+def test_listar_rejeita_cargo_nao_numerico() -> None:
+    """Recusa código de cargo que não seja um inteiro."""
+    with pytest.raises(ValidationError, match=MENSAGEM_CARGO_INVALIDO):
+        UsuarioService().listar(cargo="abc")
+
+
+class _EolFalso:
+    """Porta falsa que devolve um servidor ou a falha configurada."""
+
+    def __init__(
+        self,
+        servidor: ServidorEol | None = None,
+        erro: Exception | None = None,
+    ) -> None:
+        """Guarda a resposta e as chamadas recebidas."""
+        self.servidor = servidor
+        self.erro = erro
+        self.chamadas: list[str] = []
+
+    def consultar_servidor(self, codigo_rf: str) -> ServidorEol:
+        """Registra o RF e devolve o servidor ou levanta a falha."""
+        self.chamadas.append(codigo_rf)
+        if self.erro is not None:
+            raise self.erro
+        if self.servidor is None:
+            raise AssertionError("Servidor de teste não configurado.")
+        return self.servidor
+
+
+def _servidor_eol(
+    *,
+    cargos: tuple[CargoServidorEol, ...] | None = None,
+) -> ServidorEol:
+    """Monta um servidor normalizado com um cargo padrão."""
+    if cargos is None:
+        cargos = (
+            CargoServidorEol(
+                codigo_cargo=2640,
+                descricao_cargo="ASSISTENTE",
+                codigo_unidade="121000",
+                descricao_unidade="COCEU",
+                codigo_dre="121000",
+                contrato_externo=False,
+            ),
+        )
+    return ServidorEol(
+        rf="8080640",
+        cpf="12345678901",
+        email="ana@example.org",
+        nome="ANA SILVA",
+        cargos=cargos,
+    )
+
+
+def _service(eol: _EolFalso) -> UsuarioService:
+    """Injeta a porta falsa sem passar pela EOL real."""
+    return UsuarioService(eol=cast(EolPort, eol))
+
+
+def test_consultar_por_rf_usa_o_primeiro_cargo() -> None:
+    """Ignora a borda do RF e expõe lotação e cargo do primeiro vínculo."""
+    segundo = CargoServidorEol(
+        codigo_cargo=3000,
+        descricao_cargo="OUTRO",
+        codigo_unidade="200",
+        descricao_unidade="DICEU",
+        codigo_dre="200",
+        contrato_externo=False,
+    )
+    servidor = _servidor_eol(
+        cargos=(_servidor_eol().cargos[0], segundo),
+    )
+    eol = _EolFalso(servidor=servidor)
+
+    consulta = _service(eol).consultar_por_rf(" 8080640 ")
+
+    assert eol.chamadas == ["8080640"]
+    assert consulta == ServidorConsultado(
+        rf="8080640",
+        nome_completo="ANA SILVA",
+        unidade_lotacao="COCEU",
+        codigo_cargo=2640,
+        descricao_cargo="ASSISTENTE",
+        email="ana@example.org",
+        cpf="12345678901",
+    )
+
+
+def test_consultar_por_rf_sem_cargo_deixa_lotacao_vazia() -> None:
+    """Servidor localizado sem cargos segue encontrado."""
+    eol = _EolFalso(servidor=_servidor_eol(cargos=()))
+
+    consulta = _service(eol).consultar_por_rf("8080640")
+
+    assert consulta.unidade_lotacao == ""
+    assert consulta.codigo_cargo is None
+    assert consulta.descricao_cargo is None
+
+
+def test_consultar_por_rf_exige_rf_e_propaga_ausencia() -> None:
+    """RF vazio falha antes da EOL e RF ausente sobe a falha."""
+    eol = _EolFalso(erro=ServidorNaoEncontradoError())
+    service = _service(eol)
+
+    with pytest.raises(ValidationError, match="Registro Funcional"):
+        service.consultar_por_rf("   ")
+    assert eol.chamadas == []
+
+    with pytest.raises(ServidorNaoEncontradoError):
+        service.consultar_por_rf("8080640")
+
+
+def test_criar_grava_dados_da_eol_e_o_perfil() -> None:
+    """Persiste o servidor, liga o cargo permitido e associa o grupo."""
+    cargo = CargoPermitido.objects.get(codigo_cargo=2640)
+    Group.objects.get_or_create(name="GESTOR_DICEU")
+    eol = _EolFalso(servidor=_servidor_eol())
+
+    usuario = _service(eol).criar(rf=" 7070707 ", tipo_perfil="GESTOR_DICEU")
+
+    assert usuario.rf == "7070707"
+    assert usuario.username == "7070707"
+    assert usuario.nome_completo == "ANA SILVA"
+    assert usuario.email == "ana@example.org"
+    assert usuario.cpf == "12345678901"
+    assert usuario.unidade_lotacao == "COCEU"
+    assert usuario.cargo_permitido == cargo
+    assert usuario.is_active is True
+    assert usuario.has_usable_password() is False
+    assert list(usuario.groups.values_list("name", flat=True)) == [
+        "GESTOR_DICEU"
+    ]
+
+
+def test_criar_nao_cria_cargo_fora_da_whitelist() -> None:
+    """Deixa o cargo nulo quando o código não está na whitelist."""
+    Group.objects.get_or_create(name="GESTOR_DICEU")
+    cargo = CargoServidorEol(
+        codigo_cargo=999999,
+        descricao_cargo="CARGO FORA DA LISTA",
+        codigo_unidade="121000",
+        descricao_unidade="COCEU",
+        codigo_dre="121000",
+        contrato_externo=False,
+    )
+    eol = _EolFalso(servidor=_servidor_eol(cargos=(cargo,)))
+
+    usuario = _service(eol).criar(rf="7070707", tipo_perfil="GESTOR_DICEU")
+
+    assert usuario.cargo_permitido is None
+    assert usuario.unidade_lotacao == "COCEU"
+
+
+def test_criar_rejeita_perfil_invalido_sem_chamar_a_eol() -> None:
+    """Código fora de /api/v1/perfis/ não dispara a consulta externa."""
+    eol = _EolFalso(servidor=_servidor_eol())
+
+    with pytest.raises(ValidationError, match=MENSAGEM_PERFIL_INVALIDO):
+        _service(eol).criar(rf="7070707", tipo_perfil="GESTOR_COSERV")
+
+    assert eol.chamadas == []
+
+
+def test_criar_rejeita_perfil_sem_grupo_cadastrado() -> None:
+    """Perfil do catálogo sem grupo correspondente não é atribuído."""
+    Group.objects.filter(name="GESTOR_COGED").delete()
+    eol = _EolFalso(servidor=_servidor_eol())
+
+    with pytest.raises(ValidationError, match=MENSAGEM_PERFIL_INDISPONIVEL):
+        _service(eol).criar(rf="7070707", tipo_perfil="GESTOR_COGED")
+
+    assert eol.chamadas == []
+
+
+def test_criar_impede_rf_duplicado() -> None:
+    """Não grava outro usuário com o mesmo RF."""
+    UsuarioFactory.create(rf="7070707", username="usuario-7070707")
+    Group.objects.get_or_create(name="GESTOR_DICEU")
+    eol = _EolFalso(servidor=_servidor_eol())
+
+    with pytest.raises(ValidationError, match=MENSAGEM_SERVIDOR_DUPLICADO):
+        _service(eol).criar(rf="7070707", tipo_perfil="GESTOR_DICEU")
+
+    assert eol.chamadas == []

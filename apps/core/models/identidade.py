@@ -32,6 +32,7 @@ class Usuario(AbstractUser, ModeloBase):
     )
     nome_completo = models.CharField(max_length=255, blank=True, default="")
     cpf = models.CharField(max_length=11, blank=True, default="")
+    unidade_lotacao = models.CharField(max_length=512, blank=True, default="")
     cargo_permitido = models.ForeignKey(
         CargoPermitido,
         to_field="uuid",
