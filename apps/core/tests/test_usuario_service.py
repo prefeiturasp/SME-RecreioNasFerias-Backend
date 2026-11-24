@@ -10,6 +10,7 @@ from apps.core.models import CargoPermitido, Usuario
 from apps.core.services import UsuarioService
 from apps.core.services.usuario_service import ServidorConsultado
 from apps.core.validators import (
+    MENSAGEM_CARGO_INVALIDO,
     MENSAGEM_PERFIL_INDISPONIVEL,
     MENSAGEM_PERFIL_INVALIDO,
     MENSAGEM_SERVIDOR_DUPLICADO,
@@ -47,7 +48,7 @@ def test_listar_sem_filtros_ordena_por_nome_rf_e_pk() -> None:
 
 
 def test_listar_aplica_cada_filtro_e_combina_todos_por_and() -> None:
-    """Aplica filtros individuais e retorna apenas a combinação correspondente."""
+    """Aplica cada filtro e só devolve a combinação correspondente."""
     cargo = CargoPermitidoFactory.create(codigo_cargo=123)
     outro_cargo = CargoPermitidoFactory.create(codigo_cargo=456)
     perfil = "GESTOR_DICEU"
@@ -127,6 +128,42 @@ def test_listar_filtra_unidade_lotacao_por_trecho() -> None:
     ]
 
     assert resultado == [esperado]
+
+
+def test_listar_aceita_cargo_textual_e_ignora_valor_vazio() -> None:
+    """Converte o código enviado como texto e não filtra cargo em branco."""
+    cargo = CargoPermitidoFactory.create(codigo_cargo=321)
+    esperado = UsuarioFactory.create(
+        nome_completo="Carla",
+        rf="RF-CARGO-1",
+        cargo_permitido=cargo,
+    )
+    outro = UsuarioFactory.create(
+        nome_completo="Diego",
+        rf="RF-CARGO-2",
+    )
+    criados = {esperado.pk, outro.pk}
+    service = UsuarioService()
+
+    com_cargo = [
+        usuario
+        for usuario in service.listar(cargo=" 321 ")
+        if usuario.pk in criados
+    ]
+    sem_cargo = [
+        usuario
+        for usuario in service.listar(cargo="   ")
+        if usuario.pk in criados
+    ]
+
+    assert com_cargo == [esperado]
+    assert sem_cargo == [esperado, outro]
+
+
+def test_listar_rejeita_cargo_nao_numerico() -> None:
+    """Recusa código de cargo que não seja um inteiro."""
+    with pytest.raises(ValidationError, match=MENSAGEM_CARGO_INVALIDO):
+        UsuarioService().listar(cargo="abc")
 
 
 class _EolFalso:

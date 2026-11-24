@@ -18,6 +18,7 @@ class CargoPermitidoResumoSerializer(serializers.ModelSerializer):
 
     class Meta:
         """Configuração do contrato resumido de cargo permitido."""
+
         """Configuração do contrato resumido de cargo associado ao usuário."""
         model = CargoPermitido
         fields = ("uuid", "codigo_cargo", "descricao_cargo")
@@ -62,21 +63,6 @@ class UsuarioListagemSerializer(serializers.ModelSerializer):
             "perfis",
         )
         read_only_fields = fields
-
-
-class UsuarioFiltroSerializer(serializers.Serializer):
-    """Valida os filtros aceitos pela consulta de usuários."""
-
-    nome_completo = serializers.CharField(required=False, allow_blank=True)
-    rf = serializers.CharField(required=False, allow_blank=True, max_length=32)
-    cargo = serializers.IntegerField(required=False)
-    perfil_acesso = serializers.CharField(
-        required=False,
-        allow_blank=True,
-        max_length=150,
-    )
-    email = serializers.CharField(required=False, allow_blank=True)
-    unidade_lotacao = serializers.CharField(required=False, allow_blank=True)
 
 
 class UsuarioCadastroSerializer(serializers.Serializer):

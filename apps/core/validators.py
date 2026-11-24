@@ -16,9 +16,20 @@ MENSAGEM_SERVIDOR_DUPLICADO = (
     "Erro: já existe servidor cadastrado com este RF."
 )
 MENSAGEM_PERFIL_INVALIDO = "Erro: tipo de perfil inválido."
-MENSAGEM_PERFIL_INDISPONIVEL = (
-    "Erro: o perfil informado não está disponível."
-)
+MENSAGEM_PERFIL_INDISPONIVEL = "Erro: o perfil informado não está disponível."
+MENSAGEM_CARGO_INVALIDO = "Erro: código de cargo inválido."
+
+
+def validar_codigo_cargo_filtro(cargo: str | int | None) -> int | None:
+    """Aceita o código numérico do cargo ou a ausência do filtro."""
+    if isinstance(cargo, int):
+        return cargo
+    texto = (cargo or "").strip()
+    if not texto:
+        return None
+    if not texto.isdigit():
+        raise ValidationError({"cargo": MENSAGEM_CARGO_INVALIDO})
+    return int(texto)
 
 
 def validar_rf_informado(rf: str | None) -> str:

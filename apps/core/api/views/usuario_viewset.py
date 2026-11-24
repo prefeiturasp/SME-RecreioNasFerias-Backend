@@ -20,7 +20,6 @@ from rest_framework.response import Response
 from apps.core.api.serializers.usuario_serializer import (
     ServidorConsultaSerializer,
     UsuarioCadastroSerializer,
-    UsuarioFiltroSerializer,
     UsuarioListagemSerializer,
 )
 from apps.core.models import Usuario
@@ -118,17 +117,18 @@ class UsuarioViewSet(
     service_class = UsuarioService
 
     def get_queryset(self) -> QuerySet[Usuario]:
-        """Aplica os filtros validados na listagem de servidores."""
+        """Retorna os servidores filtrados pelo serviço de domínio."""
         if getattr(self, "action", None) != "list":
             return Usuario.objects.none()
-        filtros = UsuarioFiltroSerializer(data=self.request.query_params)
-        filtros.is_valid(raise_exception=True)
-        dados = {
-            campo: valor
-            for campo, valor in filtros.validated_data.items()
-            if valor not in ("", None)
-        }
-        return self.service_class().listar(**dados)
+        parametros = self.request.query_params
+        return self.service_class().listar(
+            nome_completo=parametros.get("nome_completo"),
+            rf=parametros.get("rf"),
+            cargo=parametros.get("cargo"),
+            perfil_acesso=parametros.get("perfil_acesso"),
+            email=parametros.get("email"),
+            unidade_lotacao=parametros.get("unidade_lotacao"),
+        )
 
     @extend_schema(
         summary="Cadastra servidor",
@@ -147,9 +147,7 @@ class UsuarioViewSet(
             403: OpenApiResponse(description="Sem permissão para cadastrar."),
             404: OpenApiResponse(description="Servidor não encontrado."),
             500: OpenApiResponse(description="Configuração da EOL inválida."),
-            502: OpenApiResponse(
-                description="Falha na consulta do servidor."
-            ),
+            502: OpenApiResponse(description="Falha na consulta do servidor."),
         },
     )
     def create(
@@ -193,9 +191,7 @@ class UsuarioViewSet(
             403: OpenApiResponse(description="Sem permissão para consultar."),
             404: OpenApiResponse(description="Servidor não encontrado."),
             500: OpenApiResponse(description="Configuração da EOL inválida."),
-            502: OpenApiResponse(
-                description="Falha na consulta do servidor."
-            ),
+            502: OpenApiResponse(description="Falha na consulta do servidor."),
         },
     )
     @action(

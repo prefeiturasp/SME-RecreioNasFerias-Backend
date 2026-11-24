@@ -9,6 +9,7 @@ from apps.core.models import CargoPermitido, Usuario
 from apps.core.services import UsuarioService
 from apps.core.services.usuario_service import ServidorConsultado
 from apps.core.validators import (
+    MENSAGEM_CARGO_INVALIDO,
     MENSAGEM_RF_OBRIGATORIO,
     MENSAGEM_SERVIDOR_DUPLICADO,
 )
@@ -23,9 +24,7 @@ pytestmark = pytest.mark.django_db
 
 URL_USUARIOS = "/api/v1/servidores/"
 URL_CONSULTA = "/api/v1/servidores/consulta/"
-DETALHE_NAO_AUTENTICADO = (
-    "Credenciais de autenticacao nao foram informadas."
-)
+DETALHE_NAO_AUTENTICADO = "Credenciais de autenticacao nao foram informadas."
 DETALHE_SEM_PERMISSAO = "Voce nao tem permissao para executar esta acao."
 
 
@@ -154,6 +153,19 @@ def test_filtra_usuarios_por_unidade_lotacao(
     assert response.data["results"][0]["unidade_lotacao"] == (
         "COORDENADORIA COCEU"
     )
+
+
+def test_listagem_rejeita_cargo_nao_numerico(
+    cliente_com_permissao_de_consulta: APIClient,
+) -> None:
+    """Recusa o filtro de cargo quando o valor não é numérico."""
+    response = cliente_com_permissao_de_consulta.get(
+        URL_USUARIOS,
+        {"cargo": "abc"},
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data == {"detalhe": MENSAGEM_CARGO_INVALIDO}
 
 
 def _consulta_ana(

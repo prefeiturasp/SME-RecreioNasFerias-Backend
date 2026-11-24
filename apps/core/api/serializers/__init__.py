@@ -17,7 +17,6 @@ from apps.core.api.serializers.usuario_serializer import (
     CargoPermitidoResumoSerializer,
     ServidorConsultaSerializer,
     UsuarioCadastroSerializer,
-    UsuarioFiltroSerializer,
     UsuarioListagemSerializer,
 )
 
@@ -34,6 +33,5 @@ __all__ = [
     "ServidorConsultaSerializer",
     "TokenVerifyRequestSerializer",
     "UsuarioCadastroSerializer",
-    "UsuarioFiltroSerializer",
     "UsuarioListagemSerializer",
 ]

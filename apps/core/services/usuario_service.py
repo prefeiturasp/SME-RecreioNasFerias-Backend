@@ -12,6 +12,7 @@ from django.db.models import QuerySet
 from apps.core.models import CargoPermitido, Usuario
 from apps.core.validators import (
     MENSAGEM_SERVIDOR_DUPLICADO,
+    validar_codigo_cargo_filtro,
     validar_rf_informado,
     validar_servidor_nao_cadastrado,
     validar_tipo_perfil,
@@ -33,6 +34,11 @@ class ServidorConsultado:
     cpf: str
 
 
+def _normalizar(valor: str | None) -> str:
+    """Remove espaços nas bordas, tratando valores ausentes como vazios."""
+    return (valor or "").strip()
+
+
 class UsuarioService:
     """Consulta a EOL, lista usuários locais e cadastra um servidor."""
 
@@ -52,7 +58,7 @@ class UsuarioService:
         *,
         nome_completo: str | None = None,
         rf: str | None = None,
-        cargo: int | None = None,
+        cargo: str | int | None = None,
         perfil_acesso: str | None = None,
         email: str | None = None,
         unidade_lotacao: str | None = None,
@@ -64,21 +70,27 @@ class UsuarioService:
             .order_by("nome_completo", "rf", "pk")
         )
 
+        nome_completo = _normalizar(nome_completo)
         if nome_completo:
-            consulta = consulta.filter(
-                nome_completo__icontains=nome_completo.strip()
-            )
+            consulta = consulta.filter(nome_completo__icontains=nome_completo)
+        rf = _normalizar(rf)
         if rf:
-            consulta = consulta.filter(rf=rf.strip())
-        if cargo is not None:
-            consulta = consulta.filter(cargo_permitido__codigo_cargo=cargo)
+            consulta = consulta.filter(rf=rf)
+        codigo_cargo = validar_codigo_cargo_filtro(cargo)
+        if codigo_cargo is not None:
+            consulta = consulta.filter(
+                cargo_permitido__codigo_cargo=codigo_cargo
+            )
+        perfil_acesso = _normalizar(perfil_acesso)
         if perfil_acesso:
             consulta = consulta.filter(groups__name=perfil_acesso)
+        email = _normalizar(email)
         if email:
-            consulta = consulta.filter(email__icontains=email.strip())
+            consulta = consulta.filter(email__icontains=email)
+        unidade_lotacao = _normalizar(unidade_lotacao)
         if unidade_lotacao:
             consulta = consulta.filter(
-                unidade_lotacao__icontains=unidade_lotacao.strip()
+                unidade_lotacao__icontains=unidade_lotacao
             )
 
         return consulta
@@ -113,9 +125,7 @@ class UsuarioService:
                 usuario.save()
                 usuario.groups.add(grupo)
         except IntegrityError as exc:
-            raise ValidationError(
-                {"rf": MENSAGEM_SERVIDOR_DUPLICADO}
-            ) from exc
+            raise ValidationError({"rf": MENSAGEM_SERVIDOR_DUPLICADO}) from exc
         return (
             Usuario.objects.select_related("cargo_permitido")
             .prefetch_related("groups")
