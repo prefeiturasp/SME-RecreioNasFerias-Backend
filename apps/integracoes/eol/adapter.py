@@ -88,6 +88,9 @@ class EolEscolasClient(Protocol):
     ) -> dict[str, Any] | None:
         """Devolve os dados brutos do servidor ou ``None``."""
 
+    def obter_cargos(self) -> list[dict[str, Any]] | None:
+        """Devolve o catálogo bruto de cargos ou ``None`` quando ausente."""
+
 
 class EolAdapter(EolPort):
     """Normaliza e enriquece os dados da integração de escolas da SME."""
@@ -126,6 +129,10 @@ class EolAdapter(EolPort):
         """Normaliza o catálogo bruto de unidades em contratos tipados."""
         unidades = self.client.listar_todas_unidades()
         return tuple(self._normalizar_unidade(u) for u in unidades)
+
+    def listar_cargos(self) -> list[dict[str, Any]] | None:
+        """Lista o catálogo bruto de cargos da integração EOL."""
+        return self.client.obter_cargos()
 
     def obter_dados_unidade(self, codigo_eol: str) -> DadosUnidadeEol | None:
         """Normaliza os dados detalhados de uma unidade escolar.
@@ -694,6 +701,13 @@ class EolAdapter(EolPort):
             return self.obter_nome_diretor(codigo_eol)
         except (EolIndisponivelError, EolContratoError):
             return ""
+
+    def _listar_cargos(self) -> list[dict[str, Any]] | None:
+        """Lista todos os cargos sem propagar falha pontual."""
+        try:
+            return self.listar_cargos()
+        except (EolIndisponivelError, EolContratoError):
+            return None
 
     @staticmethod
     def _escolher_campo(
