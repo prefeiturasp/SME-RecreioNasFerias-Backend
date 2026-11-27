@@ -292,6 +292,7 @@ def test_serializer_listagem_expoe_nome_do_polo(
         ("123.456.789-12", "123.XXX.XXX-12"),
         ("", None),
         ("12345", None),
+        ("１２３４５６７８９１２", None),
     ],
 )
 def test_serializer_listagem_expoe_so_cpf_mascarado(

@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import QuerySet, Value
+from django.db.models import Q, QuerySet, Value
 from django.db.models.functions import Replace
 from django.utils import timezone
 
-from apps.core.utils.cpf import formatar_cpf
+from apps.core.utils.cpf import formatar_cpf, remover_pontuacao_cpf
 from apps.definicoes_polos.constants import TipoPolo
 from apps.edicoes.constants import StatusEdicao
 from apps.edicoes.services.edicao_service import EdicaoService
@@ -28,6 +29,10 @@ from apps.integracoes.eol.adapter import EolAdapter
 from apps.integracoes.eol.port import EolPort, ParticipanteRedeEol
 from apps.polos.constants import StatusPolo
 from apps.polos.models import Polo
+
+
+def _cpf_sem_pontuacao(campo: str) -> Replace:
+    return Replace(Replace(campo, Value(".")), Value("-"))
 
 
 class InscricaoService:
@@ -100,51 +105,51 @@ class InscricaoService:
             raise ValidationError({"cpf": MENSAGEM_CPF_NAO_ENCONTRADO})
         return participante
 
-    def listar(self, **filtros: object) -> QuerySet[Inscricao]:
+    def listar(
+        self,
+        *,
+        tipo_estudante: str | None = None,
+        polo: UUID | str | None = None,
+        codigo_eol: str | None = None,
+        cpf: str | None = None,
+        cpf_participante: str | None = None,
+        nome_participante: str | None = None,
+        grupo: str | None = None,
+        status: str | None = None,
+    ) -> QuerySet[Inscricao]:
         """Lista inscrições aplicando os filtros da tela de listagem."""
-        consulta = Inscricao.objects.select_related("polo", "edicao")
-        mapa_exato = {
-            "tipo_estudante": "tipo_estudante",
-            "grupo": "grupo",
-            "status": "status",
-            "polo": "polo__uuid",
+        campos = {
+            "tipo_estudante": tipo_estudante,
+            "grupo": grupo,
+            "status": status,
+            "polo__uuid": polo,
+            "codigo_eol__icontains": (codigo_eol or "").strip(),
+            "nome_participante__icontains": (nome_participante or "").strip(),
         }
-        for parametro, campo in mapa_exato.items():
-            valor = filtros.get(parametro)
-            if valor:
-                consulta = consulta.filter(**{campo: valor})
-        if filtros.get("codigo_eol"):
-            valor = str(filtros["codigo_eol"]).strip()
-            consulta = consulta.filter(codigo_eol__icontains=valor)
-        cpf_responsavel = str(filtros.get("cpf") or "").strip()
+        filtros = Q(
+            **{campo: valor for campo, valor in campos.items() if valor}
+        )
+        consulta = Inscricao.objects.select_related("polo", "edicao").filter(
+            filtros
+        )
+        cpf_responsavel = (cpf or "").strip()
         if cpf_responsavel:
-            cpf_busca = cpf_responsavel.replace(".", "").replace("-", "")
+            cpf_busca = remover_pontuacao_cpf(cpf_responsavel)
             if not cpf_busca:
                 return consulta.none()
             # A busca parcial deve encontrar trechos separados pela máscara.
             consulta = consulta.alias(
-                cpf_sem_pontuacao=Replace(
-                    Replace("cpf", Value(".")), Value("-")
-                )
+                cpf_sem_pontuacao=_cpf_sem_pontuacao("cpf")
             ).filter(cpf_sem_pontuacao__icontains=cpf_busca)
-        cpf_participante = filtros.get("cpf_participante")
         if cpf_participante:
-            consulta = self._filtrar_cpf_participante(
-                consulta, str(cpf_participante)
-            )
-        if filtros.get("nome_participante"):
-            consulta = consulta.filter(
-                nome_participante__icontains=str(
-                    filtros["nome_participante"]
-                ).strip()
-            )
+            return self._filtrar_cpf_participante(consulta, cpf_participante)
         return consulta
 
     @staticmethod
     def _filtrar_cpf_participante(
         consulta: QuerySet[Inscricao], cpf: str
     ) -> QuerySet[Inscricao]:
-        digitos = cpf.strip().replace(".", "").replace("-", "")
+        digitos = remover_pontuacao_cpf(cpf.strip())
         if (
             not (digitos.isascii() and digitos.isdecimal())
             or len(digitos) > 11
@@ -155,8 +160,8 @@ class InscricaoService:
                 cpf_participante__in=(digitos, formatar_cpf(digitos)),
             )
         return consulta.alias(
-            cpf_participante_sem_pontuacao=Replace(
-                Replace("cpf_participante", Value(".")), Value("-")
+            cpf_participante_sem_pontuacao=_cpf_sem_pontuacao(
+                "cpf_participante"
             )
         ).filter(cpf_participante_sem_pontuacao__startswith=digitos)
 

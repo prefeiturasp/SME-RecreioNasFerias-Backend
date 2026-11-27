@@ -18,7 +18,6 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.core.utils.paginacao_customizada import PaginacaoCustomizada
-from apps.inscricoes.api.paginacao import PaginacaoConsultaInscricoes
 from apps.inscricoes.api.serializers import (
     InscricaoCadastroSerializer,
     InscricaoDetalheSerializer,
@@ -40,10 +39,6 @@ from apps.integracoes.eol.exceptions import (
 @extend_schema_view(
     list=extend_schema(
         summary="Lista inscrições",
-        description=(
-            "Em buscas por CPF, next e previous são nulos. Para navegar, "
-            "envie page com os mesmos filtros da consulta."
-        ),
         tags=["Inscrições"],
         parameters=[
             OpenApiParameter(
@@ -111,25 +106,22 @@ class InscricaoViewSet(viewsets.ModelViewSet):
     serializer_class = InscricaoCadastroSerializer
     permission_classes = [PermissaoInscricaoParticipante]
     lookup_field = "uuid"
-    pagination_class = PaginacaoConsultaInscricoes
+    pagination_class = PaginacaoCustomizada
     service_class = InscricaoService
 
     def get_queryset(self):
         """Retorna consulta filtrada na lista e detalhada nas demais ações."""
         if self.action == "list":
+            parametros = self.request.query_params
             return self.service_class().listar(
-                tipo_estudante=self.request.query_params.get("tipo_estudante"),
-                polo=self.request.query_params.get("polo"),
-                codigo_eol=self.request.query_params.get("codigo_eol"),
-                cpf=self.request.query_params.get("cpf"),
-                cpf_participante=self.request.query_params.get(
-                    "cpf_participante"
-                ),
-                nome_participante=self.request.query_params.get(
-                    "nome_participante"
-                ),
-                grupo=self.request.query_params.get("grupo"),
-                status=self.request.query_params.get("status"),
+                tipo_estudante=parametros.get("tipo_estudante"),
+                polo=parametros.get("polo"),
+                codigo_eol=parametros.get("codigo_eol"),
+                cpf=parametros.get("cpf"),
+                cpf_participante=parametros.get("cpf_participante"),
+                nome_participante=parametros.get("nome_participante"),
+                grupo=parametros.get("grupo"),
+                status=parametros.get("status"),
             )
         return self.queryset
 

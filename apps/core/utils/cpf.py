@@ -3,14 +3,19 @@
 import re
 
 
+def remover_pontuacao_cpf(cpf: str) -> str:
+    """Remove a pontuação da máscara de CPF."""
+    return cpf.replace(".", "").replace("-", "")
+
+
 def extrair_digitos_cpf(cpf: str) -> str:
     """Retorna os dígitos de um CPF completo, com ou sem pontuação."""
     cpf = cpf.strip()
     if not re.fullmatch(
-        r"[0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}", cpf
+        r"\d{11}|\d{3}\.\d{3}\.\d{3}-\d{2}", cpf, flags=re.ASCII
     ):
         return ""
-    return cpf.replace(".", "").replace("-", "")
+    return remover_pontuacao_cpf(cpf)
 
 
 def formatar_cpf(digitos: str) -> str:

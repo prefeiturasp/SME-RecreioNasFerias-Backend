@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 from django.core.exceptions import ValidationError
 from freezegun import freeze_time
-from pytest_django.fixtures import SettingsWrapper
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.test import APIClient
@@ -176,7 +175,7 @@ def test_lista_filtra_cpf_responsavel_com_ou_sem_pontuacao(
         {"cpf": "246.813.579-00", "cpf_participante": "97531864200"},
     ],
 )
-def test_lista_pagina_por_numero_sem_links_quando_filtra_cpf(
+def test_lista_mantem_filtros_de_cpf_ao_mudar_de_pagina(
     cliente_autenticado: APIClient,
     inscricao_factory: Callable[..., Inscricao],
     filtros: dict[str, str],
@@ -196,57 +195,11 @@ def test_lista_pagina_por_numero_sem_links_quando_filtra_cpf(
     for pagina in (primeira, segunda):
         assert pagina.status_code == status.HTTP_200_OK
         assert pagina.data["count"] == 2
-        assert pagina.data["next"] is None
-        assert pagina.data["previous"] is None
+        assert len(pagina.data["results"]) == 1
     assert {
         primeira.data["results"][0]["uuid"],
         segunda.data["results"][0]["uuid"],
     } == {str(primeira_inscricao.uuid), str(segunda_inscricao.uuid)}
-
-
-def test_lista_mantem_links_ao_paginar_sem_filtro_de_cpf(
-    cliente_autenticado: APIClient,
-    inscricao_factory: Callable[..., Inscricao],
-) -> None:
-    for _ in range(2):
-        inscricao_factory(nome_participante="Almeida")
-
-    resposta = cliente_autenticado.get(
-        URL, {"page_size": "1", "nome_participante": "Almeida"}
-    )
-    assert resposta.status_code == status.HTTP_200_OK
-    assert "nome_participante=Almeida" in resposta.data["next"]
-
-    segunda = cliente_autenticado.get(resposta.data["next"])
-    assert segunda.status_code == status.HTTP_200_OK
-    assert "nome_participante=Almeida" in segunda.data["previous"]
-
-
-def test_lista_oculta_links_numerados_da_api_navegavel_com_filtro_de_cpf(
-    cliente_autenticado: APIClient,
-    inscricao_factory: Callable[..., Inscricao],
-    settings: SettingsWrapper,
-) -> None:
-    settings.STORAGES = {
-        **settings.STORAGES,
-        "staticfiles": {
-            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
-        },
-    }
-    for _ in range(2):
-        inscricao_factory(cpf="24681357900")
-
-    sem_cpf = cliente_autenticado.get(
-        URL, {"page_size": "1"}, HTTP_ACCEPT="text/html"
-    )
-    com_cpf = cliente_autenticado.get(
-        URL, {"page_size": "1", "cpf": "24681357900"}, HTTP_ACCEPT="text/html"
-    )
-
-    assert sem_cpf.status_code == status.HTTP_200_OK
-    assert com_cpf.status_code == status.HTTP_200_OK
-    assert b'class="pagination"' in sem_cpf.content
-    assert b'class="pagination"' not in com_cpf.content
 
 
 @pytest.mark.parametrize("cpf_consultado", ["12345678912", "123.456.789-12"])
