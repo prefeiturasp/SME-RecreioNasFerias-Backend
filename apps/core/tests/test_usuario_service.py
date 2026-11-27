@@ -13,6 +13,7 @@ from apps.core.validators import (
     MENSAGEM_CARGO_INVALIDO,
     MENSAGEM_PERFIL_INDISPONIVEL,
     MENSAGEM_PERFIL_INVALIDO,
+    MENSAGEM_RF_INVALIDO,
     MENSAGEM_SERVIDOR_DUPLICADO,
 )
 from apps.factories import CargoPermitidoFactory, UsuarioFactory
@@ -270,6 +271,31 @@ def test_consultar_por_rf_exige_rf_e_propaga_ausencia() -> None:
 
     with pytest.raises(ServidorNaoEncontradoError):
         service.consultar_por_rf("8080640")
+
+
+@pytest.mark.parametrize("rf", ["12a4567", "12345678"])
+def test_consultar_por_rf_rejeita_rf_fora_do_tamanho(rf: str) -> None:
+    """RF com letra ou com mais de 7 dígitos não consulta a EOL."""
+    eol = _EolFalso()
+
+    with pytest.raises(ValidationError) as erro:
+        _service(eol).consultar_por_rf(rf)
+
+    assert erro.value.message_dict["rf"] == [MENSAGEM_RF_INVALIDO]
+    assert eol.chamadas == []
+
+
+@pytest.mark.parametrize("rf", ["12a4567", "12345678"])
+def test_criar_rejeita_rf_fora_do_tamanho(rf: str) -> None:
+    """Cadastro com RF inválido não consulta a EOL."""
+    Group.objects.get_or_create(name="GESTOR_DICEU")
+    eol = _EolFalso()
+
+    with pytest.raises(ValidationError) as erro:
+        _service(eol).criar(rf=rf, tipo_perfil="GESTOR_DICEU")
+
+    assert erro.value.message_dict["rf"] == [MENSAGEM_RF_INVALIDO]
+    assert eol.chamadas == []
 
 
 def test_criar_grava_dados_da_eol_e_o_perfil() -> None:

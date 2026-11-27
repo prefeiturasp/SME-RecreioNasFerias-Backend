@@ -10,6 +10,7 @@ from apps.core.services import UsuarioService
 from apps.core.services.usuario_service import ServidorConsultado
 from apps.core.validators import (
     MENSAGEM_CARGO_INVALIDO,
+    MENSAGEM_RF_INVALIDO,
     MENSAGEM_RF_OBRIGATORIO,
     MENSAGEM_SERVIDOR_DUPLICADO,
 )
@@ -220,6 +221,39 @@ def test_consulta_exige_rf(
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert response.data == {"detalhe": MENSAGEM_RF_OBRIGATORIO}
+
+
+@pytest.mark.parametrize("rf", ["12a4567", "12345678"])
+def test_consulta_rejeita_rf_fora_do_tamanho(
+    cliente_com_permissao_de_consulta: APIClient,
+    rf: str,
+) -> None:
+    """RF com letra ou com mais de 7 dígitos não segue para a EOL."""
+    response = cliente_com_permissao_de_consulta.get(
+        URL_CONSULTA,
+        {"rf": rf},
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data == {"detalhe": MENSAGEM_RF_INVALIDO}
+
+
+@pytest.mark.parametrize("rf", ["12a4567", "12345678"])
+def test_cadastro_rejeita_rf_fora_do_tamanho(
+    cliente_com_permissao_de_cadastro: APIClient,
+    rf: str,
+) -> None:
+    """Cadastro com RF inválido responde 400 antes da consulta na EOL."""
+    Group.objects.get_or_create(name="GESTOR_DICEU")
+
+    response = cliente_com_permissao_de_cadastro.post(
+        URL_USUARIOS,
+        {"rf": rf, "tipo_perfil": "GESTOR_DICEU"},
+        format="json",
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data == {"detalhe": MENSAGEM_RF_INVALIDO}
 
 
 @pytest.mark.parametrize(
