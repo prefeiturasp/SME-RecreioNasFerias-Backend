@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from freezegun import freeze_time
 
+from apps.factories import InscricaoFactory
 from apps.inscricoes.api.serializers import (
     InscricaoCadastroSerializer,
     InscricaoDetalheSerializer,
@@ -282,6 +283,32 @@ def test_serializer_listagem_expoe_nome_do_polo(
 
     assert str(dados["polo"]) == str(inscricao.polo.uuid)
     assert dados["polo_nome"] == inscricao.polo.nome_polo
+
+
+@pytest.mark.parametrize(
+    ("cpf_participante", "esperado"),
+    [
+        ("12345678912", "123.XXX.XXX-12"),
+        ("123.456.789-12", "123.XXX.XXX-12"),
+        ("", None),
+        ("12345", None),
+        ("１２３４５６７８９１２", None),
+    ],
+)
+def test_serializer_listagem_expoe_cpf_responsavel_e_participante_mascarado(
+    inscricao_factory: type[InscricaoFactory],
+    cpf_participante: str,
+    esperado: str | None,
+) -> None:
+    inscricao = inscricao_factory.build(
+        cpf="246.813.579-00", cpf_participante=cpf_participante
+    )
+
+    dados = InscricaoListagemSerializer(inscricao).data
+
+    assert dados["cpf_participante_mascarado"] == esperado
+    assert dados["cpf"] == inscricao.cpf
+    assert "cpf_participante" not in dados
 
 
 def test_serializer_polo_elegivel_eh_somente_leitura(

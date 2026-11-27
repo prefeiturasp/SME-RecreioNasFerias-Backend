@@ -1,5 +1,6 @@
 """Testes dos endpoints HTTP de inscrições."""
 
+from collections.abc import Callable
 from datetime import date
 from types import SimpleNamespace
 
@@ -8,6 +9,7 @@ from django.core.exceptions import ValidationError
 from freezegun import freeze_time
 from rest_framework import status
 from rest_framework.response import Response
+from rest_framework.test import APIClient
 
 from apps.inscricoes.api.serializers import (
     InscricaoCadastroSerializer,
@@ -140,6 +142,146 @@ def test_lista_aplica_filtros_e_retorna_polo_nome(
     assert "unidade_educacional" not in response.data[0]
     assert "unidade_educacional_codigo_eol" not in response.data[0]
     assert "unidade_educacional_tipo" not in response.data[0]
+
+
+@pytest.mark.parametrize(
+    "cpf_consultado", ["24681357900", "246.813.579-00", "6813"]
+)
+def test_lista_filtra_cpf_responsavel_com_ou_sem_pontuacao(
+    cliente_autenticado: APIClient,
+    inscricao_factory: Callable[..., Inscricao],
+    cpf_consultado: str,
+) -> None:
+    sem_pontuacao = inscricao_factory(cpf="24681357900")
+    com_pontuacao = inscricao_factory(cpf="246.813.579-00")
+    inscricao_factory(cpf_participante="24681357900")
+
+    resposta = cliente_autenticado.get(URL, {"cpf": cpf_consultado})
+
+    assert resposta.status_code == status.HTTP_200_OK
+    assert resposta.data["count"] == 2
+    assert {item["uuid"] for item in resposta.data["results"]} == {
+        str(sem_pontuacao.uuid),
+        str(com_pontuacao.uuid),
+    }
+
+
+@pytest.mark.parametrize(
+    "filtros",
+    [
+        {"cpf": "24681357900"},
+        {"cpf_participante": "975.318.642-00"},
+        {"cpf_participante": "975"},
+        {"cpf": "246.813.579-00", "cpf_participante": "97531864200"},
+    ],
+)
+def test_lista_mantem_filtros_de_cpf_ao_mudar_de_pagina(
+    cliente_autenticado: APIClient,
+    inscricao_factory: Callable[..., Inscricao],
+    filtros: dict[str, str],
+) -> None:
+    primeira_inscricao = inscricao_factory(
+        cpf="24681357900", cpf_participante="97531864200"
+    )
+    segunda_inscricao = inscricao_factory(
+        cpf="246.813.579-00", cpf_participante="975.318.642-00"
+    )
+    inscricao_factory()
+    parametros = {**filtros, "page_size": "1"}
+
+    primeira = cliente_autenticado.get(URL, parametros)
+    segunda = cliente_autenticado.get(URL, {**parametros, "page": "2"})
+
+    for pagina in (primeira, segunda):
+        assert pagina.status_code == status.HTTP_200_OK
+        assert pagina.data["count"] == 2
+        assert len(pagina.data["results"]) == 1
+    assert {
+        primeira.data["results"][0]["uuid"],
+        segunda.data["results"][0]["uuid"],
+    } == {str(primeira_inscricao.uuid), str(segunda_inscricao.uuid)}
+
+
+@pytest.mark.parametrize("cpf_consultado", ["12345678912", "123.456.789-12"])
+def test_lista_filtra_cpf_participante_com_ou_sem_pontuacao(
+    cliente_autenticado: APIClient,
+    inscricao_factory: Callable[..., Inscricao],
+    cpf_consultado: str,
+) -> None:
+    rascunho = inscricao_factory(
+        cpf="24681357900", cpf_participante="12345678912"
+    )
+    cancelada = inscricao_factory(
+        cpf="975.318.642-00",
+        cpf_participante="123.456.789-12",
+        status=StatusInscricao.CANCELADA,
+    )
+    inscricao_factory(cpf="12345678912", cpf_participante="12345678999")
+
+    resposta = cliente_autenticado.get(
+        URL, {"cpf_participante": cpf_consultado}
+    )
+
+    assert resposta.status_code == status.HTTP_200_OK
+    assert resposta.data["count"] == 2
+    resultados = resposta.data["results"]
+    assert {item["uuid"]: item["cpf"] for item in resultados} == {
+        str(rascunho.uuid): rascunho.cpf,
+        str(cancelada.uuid): cancelada.cpf,
+    }
+    for item in resultados:
+        assert item["cpf_participante_mascarado"] == "123.XXX.XXX-12"
+        assert "cpf_participante" not in item
+
+    resposta = cliente_autenticado.get(
+        URL, {"cpf": cancelada.cpf, "cpf_participante": cpf_consultado}
+    )
+
+    assert resposta.status_code == status.HTTP_200_OK
+    assert resposta.data["count"] == 1
+    assert resposta.data["results"][0]["uuid"] == str(cancelada.uuid)
+
+    detalhe = cliente_autenticado.get(f"{URL}{cancelada.uuid}/")
+
+    assert detalhe.status_code == status.HTTP_200_OK
+    assert detalhe.data["cpf"] == cancelada.cpf
+    assert detalhe.data["cpf_participante"] == "123.456.789-12"
+
+
+@pytest.mark.parametrize(
+    "cpf_consultado", ["1", "154", "1543", "154.3", "1543089725"]
+)
+def test_lista_filtra_pelo_inicio_do_cpf_participante(
+    cliente_autenticado: APIClient,
+    inscricao_factory: Callable[..., Inscricao],
+    cpf_consultado: str,
+) -> None:
+    com_pontuacao = inscricao_factory(cpf_participante="154.308.972-58")
+    sem_pontuacao = inscricao_factory(cpf_participante="15430897259")
+    inscricao_factory(cpf="15430897258", cpf_participante="71543063915")
+
+    resposta = cliente_autenticado.get(
+        URL, {"cpf_participante": cpf_consultado}
+    )
+
+    assert resposta.status_code == status.HTTP_200_OK
+    assert resposta.data["count"] == 2
+    assert {item["uuid"] for item in resposta.data["results"]} == {
+        str(com_pontuacao.uuid),
+        str(sem_pontuacao.uuid),
+    }
+
+
+def test_lista_nao_filtra_por_digitos_no_meio_do_cpf_participante(
+    cliente_autenticado: APIClient,
+    inscricao_factory: Callable[..., Inscricao],
+) -> None:
+    inscricao_factory(cpf_participante="154.308.972-58")
+
+    resposta = cliente_autenticado.get(URL, {"cpf_participante": "543"})
+
+    assert resposta.status_code == status.HTTP_200_OK
+    assert resposta.data["count"] == 0
 
 
 def test_cria_e_recupera_informacoes_de_grupo(
