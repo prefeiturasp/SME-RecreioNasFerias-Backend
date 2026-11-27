@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from apps.integracoes.eol.adapter import EolAdapter
+from apps.integracoes.eol.client import EolClient
 from apps.integracoes.eol.constants import CODIGO_CARGO_DIRETOR_ESCOLA
 from apps.integracoes.eol.exceptions import (
     ConsultaServidorIndisponivelError,
@@ -28,6 +29,7 @@ from apps.integracoes.eol.port import (
     UnidadeEol,
     UnidadeRecreioEol,
 )
+from apps.integracoes.eol.tests.test_client import FakeResponse, FakeSession
 
 
 class FakeClient:
@@ -1280,6 +1282,31 @@ def test_consultar_servidor_rejeita_rf_ausente() -> None:
     """HTTP 404 vira a mensagem de servidor não encontrado."""
     client = FakeClient()
     adapter = EolAdapter(client=client)
+
+    with pytest.raises(
+        ServidorNaoEncontradoError,
+        match="Não foi possível encontrar o servidor com o RF informado.",
+    ):
+        adapter.consultar_servidor("8080640")
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    [
+        FakeResponse(status_code=204, data={}),
+        FakeResponse(status_code=200, content=b""),
+    ],
+)
+def test_consultar_servidor_trata_ausencia_como_nao_encontrado(
+    settings: Any,
+    resposta: FakeResponse,
+) -> None:
+    """HTTP 204 e corpo vazio usam a mensagem de RF não localizado."""
+    settings.AUTH_API_BASE_URL = "https://eol.exemplo.gov.br"
+    settings.AUTH_API_EOL_KEY = "api-key"
+    settings.AUTH_API_CONNECT_TIMEOUT_SECONDS = 5
+    settings.AUTH_API_TIMEOUT_SECONDS = 60
+    adapter = EolAdapter(client=EolClient(session=FakeSession(resposta)))
 
     with pytest.raises(
         ServidorNaoEncontradoError,

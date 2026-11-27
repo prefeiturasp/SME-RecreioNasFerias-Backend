@@ -267,9 +267,7 @@ def test_obter_cargos_ignora_itens_que_nao_sejam_objetos(
     """Ignora itens que não sejam objetos JSON."""
     _configurar_ambiente(settings)
     cargo = {"codigoCargo": TEST_CARGO, "nomeCargo": "Professor"}
-    session = FakeSession(
-        FakeResponse(status_code=200, data=[None, cargo])
-    )
+    session = FakeSession(FakeResponse(status_code=200, data=[None, cargo]))
 
     dados = EolClient(session=session).obter_cargos()
 
@@ -807,7 +805,9 @@ def test_obter_dados_servidor_envia_requisicao_esperada(
     """Devolve o payload bruto e a URL do servidor pelo RF."""
     _configurar_ambiente(settings)
     payload = _servidor_bruto()
-    session = FakeSession(FakeResponse(status_code=200, data=payload))
+    session = FakeSession(
+        FakeResponse(status_code=200, data=payload, content=b"{}")
+    )
 
     dados = EolClient(session=session).obter_dados_servidor(
         f"  {TEST_RF_SERVIDOR}  "
@@ -825,12 +825,29 @@ def test_obter_dados_servidor_envia_requisicao_esperada(
     }
 
 
-def test_obter_dados_servidor_retorna_none_para_404(settings: Any) -> None:
-    """Trata servidor não encontrado como ausência de dados."""
+@pytest.mark.parametrize("status_code", [204, 404])
+def test_obter_dados_servidor_retorna_none_para_ausencia(
+    settings: Any,
+    status_code: int,
+) -> None:
+    """Trata HTTP 204 e 404 como servidor não encontrado."""
     _configurar_ambiente(settings)
 
     dados = EolClient(
-        session=FakeSession(FakeResponse(status_code=404, data={}))
+        session=FakeSession(FakeResponse(status_code=status_code, data={}))
+    ).obter_dados_servidor(TEST_RF_SERVIDOR)
+
+    assert dados is None
+
+
+def test_obter_dados_servidor_retorna_none_para_corpo_vazio(
+    settings: Any,
+) -> None:
+    """Trata resposta sem corpo como servidor não encontrado."""
+    _configurar_ambiente(settings)
+
+    dados = EolClient(
+        session=FakeSession(FakeResponse(status_code=200, content=b""))
     ).obter_dados_servidor(TEST_RF_SERVIDOR)
 
     assert dados is None
@@ -845,7 +862,11 @@ def test_obter_dados_servidor_rejeita_resposta_invalida(
     with pytest.raises(EolContratoError):
         EolClient(
             session=FakeSession(
-                FakeResponse(status_code=200, data=[{"rf": TEST_RF_SERVIDOR}])
+                FakeResponse(
+                    status_code=200,
+                    data=[{"rf": TEST_RF_SERVIDOR}],
+                    content=b"[]",
+                )
             )
         ).obter_dados_servidor(TEST_RF_SERVIDOR)
 
@@ -857,7 +878,11 @@ def test_obter_dados_servidor_rejeita_json_invalido(settings: Any) -> None:
     with pytest.raises(EolContratoError):
         EolClient(
             session=FakeSession(
-                FakeResponse(status_code=200, data=ValueError("json invalido"))
+                FakeResponse(
+                    status_code=200,
+                    data=ValueError("json invalido"),
+                    content=b"nao-json",
+                )
             )
         ).obter_dados_servidor(TEST_RF_SERVIDOR)
 
