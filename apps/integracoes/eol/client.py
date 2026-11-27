@@ -375,7 +375,8 @@ class EolClient:
 
         Returns:
             Payload bruto ou ``None`` quando o servidor não existe
-            (HTTP 204/404 ou corpo vazio).
+            (HTTP 204/404/601 ou corpo vazio). O 601 traz a frase de
+            ausência de informação na base para o RF informado.
         """
         self._validar_configuracao()
         codigo = str(codigo_rf).strip()
@@ -384,7 +385,7 @@ class EolClient:
             f"/api/funcionarios/DadosSigpae/{codigo}"
         )
         response = self._requisicao("GET", url)
-        if response.status_code in (204, 404):
+        if response.status_code in (204, 404, 601):
             return None
         self._garantir_sucesso_http(
             response,

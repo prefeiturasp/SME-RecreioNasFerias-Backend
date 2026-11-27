@@ -1295,13 +1295,24 @@ def test_consultar_servidor_rejeita_rf_ausente() -> None:
     [
         FakeResponse(status_code=204, data={}),
         FakeResponse(status_code=200, content=b""),
+        FakeResponse(
+            status_code=601,
+            data=(
+                "Sem informações na base de dados para o "
+                "Código Rf informado"
+            ),
+            content=(
+                b'"Sem informa\xc3\xa7\xc3\xb5es na base de dados '
+                b'para o C\xc3\xb3digo Rf informado"'
+            ),
+        ),
     ],
 )
 def test_consultar_servidor_trata_ausencia_como_nao_encontrado(
     settings: Any,
     resposta: FakeResponse,
 ) -> None:
-    """HTTP 204 e corpo vazio usam a mensagem de RF não localizado."""
+    """HTTP 204, corpo vazio e 601 usam a mensagem de RF não localizado."""
     settings.AUTH_API_BASE_URL = "https://eol.exemplo.gov.br"
     settings.AUTH_API_EOL_KEY = "api-key"
     settings.AUTH_API_CONNECT_TIMEOUT_SECONDS = 5

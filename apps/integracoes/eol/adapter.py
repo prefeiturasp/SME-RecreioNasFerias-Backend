@@ -352,10 +352,10 @@ class EolAdapter(EolPort):
     def consultar_servidor(self, codigo_rf: str) -> ServidorEol:
         """Normaliza o servidor consultado pelo registro funcional.
 
-        HTTP 204, HTTP 404, corpo vazio e ``inexistenteEol`` verdadeiro
-        significam que o RF não foi localizado. Falha de rede, HTTP ou
-        contrato viram uma mensagem estável para nova tentativa. Erro
-        de configuração segue sem ser reescrito.
+        HTTP 204, HTTP 404, HTTP 601, corpo vazio e ``inexistenteEol``
+        verdadeiro significam que o RF não foi localizado. Falha de rede,
+        HTTP ou contrato viram uma mensagem estável para nova tentativa.
+        Erro de configuração segue sem ser reescrito.
 
         Args:
             codigo_rf: Registro funcional informado na consulta.

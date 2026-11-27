@@ -825,12 +825,12 @@ def test_obter_dados_servidor_envia_requisicao_esperada(
     }
 
 
-@pytest.mark.parametrize("status_code", [204, 404])
+@pytest.mark.parametrize("status_code", [204, 404, 601])
 def test_obter_dados_servidor_retorna_none_para_ausencia(
     settings: Any,
     status_code: int,
 ) -> None:
-    """Trata HTTP 204 e 404 como servidor não encontrado."""
+    """Trata HTTP 204, 404 e 601 como servidor não encontrado."""
     _configurar_ambiente(settings)
 
     dados = EolClient(
