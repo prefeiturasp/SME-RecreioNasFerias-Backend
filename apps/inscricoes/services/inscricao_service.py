@@ -127,24 +127,11 @@ class InscricaoService:
                     Replace("cpf", Value(".")), Value("-")
                 )
             ).filter(cpf_sem_pontuacao__icontains=cpf_busca)
-        if filtros.get("cpf_participante"):
-            cpf = str(filtros["cpf_participante"]).strip()
-            digitos = cpf.replace(".", "").replace("-", "")
-            if (
-                not (digitos.isascii() and digitos.isdecimal())
-                or len(digitos) > 11
-            ):
-                return consulta.none()
-            if len(digitos) == 11:
-                consulta = consulta.filter(
-                    cpf_participante__in=(digitos, formatar_cpf(digitos)),
-                )
-            else:
-                consulta = consulta.alias(
-                    cpf_participante_sem_pontuacao=Replace(
-                        Replace("cpf_participante", Value(".")), Value("-")
-                    )
-                ).filter(cpf_participante_sem_pontuacao__startswith=digitos)
+        cpf_participante = filtros.get("cpf_participante")
+        if cpf_participante:
+            consulta = self._filtrar_cpf_participante(
+                consulta, str(cpf_participante)
+            )
         if filtros.get("nome_participante"):
             consulta = consulta.filter(
                 nome_participante__icontains=str(
@@ -152,6 +139,26 @@ class InscricaoService:
                 ).strip()
             )
         return consulta
+
+    @staticmethod
+    def _filtrar_cpf_participante(
+        consulta: QuerySet[Inscricao], cpf: str
+    ) -> QuerySet[Inscricao]:
+        digitos = cpf.strip().replace(".", "").replace("-", "")
+        if (
+            not (digitos.isascii() and digitos.isdecimal())
+            or len(digitos) > 11
+        ):
+            return consulta.none()
+        if len(digitos) == 11:
+            return consulta.filter(
+                cpf_participante__in=(digitos, formatar_cpf(digitos)),
+            )
+        return consulta.alias(
+            cpf_participante_sem_pontuacao=Replace(
+                Replace("cpf_participante", Value(".")), Value("-")
+            )
+        ).filter(cpf_participante_sem_pontuacao__startswith=digitos)
 
     def existe_inscricao_por_cpf_participante(self, cpf: str | None) -> bool:
         """Verifica inscrição do CPF do participante na edição vigente.

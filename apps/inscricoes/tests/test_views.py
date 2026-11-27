@@ -292,7 +292,9 @@ def test_lista_filtra_cpf_participante_com_ou_sem_pontuacao(
     assert detalhe.data["cpf_participante"] == "123.456.789-12"
 
 
-@pytest.mark.parametrize("cpf_consultado", ["154", "1543", "154.3"])
+@pytest.mark.parametrize(
+    "cpf_consultado", ["1", "154", "1543", "154.3", "1543089725"]
+)
 def test_lista_filtra_pelo_inicio_do_cpf_participante(
     cliente_autenticado: APIClient,
     inscricao_factory: Callable[..., Inscricao],
