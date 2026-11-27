@@ -6,9 +6,11 @@ from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import QuerySet, Value
+from django.db.models.functions import Replace
 from django.utils import timezone
 
+from apps.core.utils.cpf import formatar_cpf
 from apps.definicoes_polos.constants import TipoPolo
 from apps.edicoes.constants import StatusEdicao
 from apps.edicoes.services.edicao_service import EdicaoService
@@ -114,9 +116,35 @@ class InscricaoService:
         if filtros.get("codigo_eol"):
             valor = str(filtros["codigo_eol"]).strip()
             consulta = consulta.filter(codigo_eol__icontains=valor)
-        if filtros.get("cpf"):
-            valor = str(filtros["cpf"]).strip()
-            consulta = consulta.filter(cpf__icontains=valor)
+        cpf_responsavel = str(filtros.get("cpf") or "").strip()
+        if cpf_responsavel:
+            cpf_busca = cpf_responsavel.replace(".", "").replace("-", "")
+            if not cpf_busca:
+                return consulta.none()
+            # A busca parcial deve encontrar trechos separados pela máscara.
+            consulta = consulta.alias(
+                cpf_sem_pontuacao=Replace(
+                    Replace("cpf", Value(".")), Value("-")
+                )
+            ).filter(cpf_sem_pontuacao__icontains=cpf_busca)
+        if filtros.get("cpf_participante"):
+            cpf = str(filtros["cpf_participante"]).strip()
+            digitos = cpf.replace(".", "").replace("-", "")
+            if (
+                not (digitos.isascii() and digitos.isdecimal())
+                or len(digitos) > 11
+            ):
+                return consulta.none()
+            if len(digitos) == 11:
+                consulta = consulta.filter(
+                    cpf_participante__in=(digitos, formatar_cpf(digitos)),
+                )
+            else:
+                consulta = consulta.alias(
+                    cpf_participante_sem_pontuacao=Replace(
+                        Replace("cpf_participante", Value(".")), Value("-")
+                    )
+                ).filter(cpf_participante_sem_pontuacao__startswith=digitos)
         if filtros.get("nome_participante"):
             consulta = consulta.filter(
                 nome_participante__icontains=str(
@@ -134,7 +162,7 @@ class InscricaoService:
         digitos = "".join(c for c in (cpf or "") if c.isdigit())
         if len(digitos) != 11:
             raise ValidationError({"cpf": "Informe um CPF válido."})
-        formatado = f"{digitos[:3]}.{digitos[3:6]}.{digitos[6:9]}-{digitos[9:]}"
+        formatado = formatar_cpf(digitos)
         hoje = timezone.localdate()
         return Inscricao.objects.filter(
             cpf_participante__in=(digitos, formatado),

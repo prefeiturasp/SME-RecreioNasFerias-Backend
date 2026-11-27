@@ -18,14 +18,15 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.core.utils.paginacao_customizada import PaginacaoCustomizada
-from apps.inscricoes.exceptions import InscricaoExistenteError
+from apps.inscricoes.api.paginacao import PaginacaoConsultaInscricoes
 from apps.inscricoes.api.serializers import (
-    InscricaoDetalheSerializer,
     InscricaoCadastroSerializer,
+    InscricaoDetalheSerializer,
     InscricaoListagemSerializer,
     ParticipanteRedeSerializer,
     PoloElegivelSerializer,
 )
+from apps.inscricoes.exceptions import InscricaoExistenteError
 from apps.inscricoes.models import Inscricao
 from apps.inscricoes.permissions import PermissaoInscricaoParticipante
 from apps.inscricoes.services.inscricao_service import InscricaoService
@@ -39,6 +40,10 @@ from apps.integracoes.eol.exceptions import (
 @extend_schema_view(
     list=extend_schema(
         summary="Lista inscrições",
+        description=(
+            "Em buscas por CPF, next e previous são nulos. Para navegar, "
+            "envie page com os mesmos filtros da consulta."
+        ),
         tags=["Inscrições"],
         parameters=[
             OpenApiParameter(
@@ -62,7 +67,13 @@ from apps.integracoes.eol.exceptions import (
             OpenApiParameter(
                 name="cpf",
                 type=OpenApiTypes.STR,
-                description="Filtra por CPF",
+                description="Filtra por CPF do responsável",
+                required=False,
+            ),
+            OpenApiParameter(
+                name="cpf_participante",
+                type=OpenApiTypes.STR,
+                description="Filtra por CPF ou início do CPF do participante",
                 required=False,
             ),
             OpenApiParameter(
@@ -100,7 +111,7 @@ class InscricaoViewSet(viewsets.ModelViewSet):
     serializer_class = InscricaoCadastroSerializer
     permission_classes = [PermissaoInscricaoParticipante]
     lookup_field = "uuid"
-    pagination_class = PaginacaoCustomizada
+    pagination_class = PaginacaoConsultaInscricoes
     service_class = InscricaoService
 
     def get_queryset(self):
@@ -111,6 +122,9 @@ class InscricaoViewSet(viewsets.ModelViewSet):
                 polo=self.request.query_params.get("polo"),
                 codigo_eol=self.request.query_params.get("codigo_eol"),
                 cpf=self.request.query_params.get("cpf"),
+                cpf_participante=self.request.query_params.get(
+                    "cpf_participante"
+                ),
                 nome_participante=self.request.query_params.get(
                     "nome_participante"
                 ),
