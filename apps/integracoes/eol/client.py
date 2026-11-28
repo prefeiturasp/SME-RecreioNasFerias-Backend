@@ -375,7 +375,8 @@ class EolClient:
 
         Returns:
             Payload bruto ou ``None`` quando o servidor não existe
-            (HTTP 404).
+            (HTTP 204/404/601 ou corpo vazio). O 601 traz a frase de
+            ausência de informação na base para o RF informado.
         """
         self._validar_configuracao()
         codigo = str(codigo_rf).strip()
@@ -384,19 +385,21 @@ class EolClient:
             f"/api/funcionarios/DadosSigpae/{codigo}"
         )
         response = self._requisicao("GET", url)
-        if response.status_code == 404:
+        if response.status_code in (204, 404, 601):
             return None
         self._garantir_sucesso_http(
             response,
             f"obter dados do servidor {codigo}",
         )
+        if not response.content:
+            return None
         dados = self._parse_json(response)
         if not isinstance(dados, dict):
             raise EolContratoError(
                 f"Dados do servidor {codigo} em formato inesperado."
             )
         return dados
-    
+
     def obter_cargos(self) -> list[dict[str, Any]]:
         """Consulta todos os cargos.
 
@@ -415,9 +418,7 @@ class EolClient:
         self._garantir_sucesso_http(response, "obter cargos")
         dados = self._parse_json(response)
         if not isinstance(dados, list):
-            raise EolContratoError(
-                "Cargos em formato inesperado."
-            )
+            raise EolContratoError("Cargos em formato inesperado.")
         return [item for item in dados if isinstance(item, dict)]
 
     def _requisicao(self, metodo: str, url: str) -> ResponseLike:

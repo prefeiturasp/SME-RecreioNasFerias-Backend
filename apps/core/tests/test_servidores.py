@@ -1,5 +1,7 @@
 """Testes do endpoint de consulta e cadastro de servidores."""
 
+from typing import Any
+
 import pytest
 from django.contrib.auth.models import Group, Permission
 from rest_framework import status
@@ -10,15 +12,19 @@ from apps.core.services import UsuarioService
 from apps.core.services.usuario_service import ServidorConsultado
 from apps.core.validators import (
     MENSAGEM_CARGO_INVALIDO,
+    MENSAGEM_RF_INVALIDO,
     MENSAGEM_RF_OBRIGATORIO,
     MENSAGEM_SERVIDOR_DUPLICADO,
 )
 from apps.factories import CargoPermitidoFactory, UsuarioFactory
+from apps.integracoes.eol.adapter import EolAdapter
+from apps.integracoes.eol.client import EolClient
 from apps.integracoes.eol.exceptions import (
     ConsultaServidorIndisponivelError,
     EolConfigError,
     ServidorNaoEncontradoError,
 )
+from apps.integracoes.eol.tests.test_client import FakeResponse, FakeSession
 
 pytestmark = pytest.mark.django_db
 
@@ -184,6 +190,51 @@ def _consulta_ana(
     )
 
 
+def _configurar_eol(settings: Any) -> None:
+    """Aponta a integração EOL para o client falso dos testes."""
+    settings.AUTH_API_BASE_URL = "https://eol.exemplo.gov.br"
+    settings.AUTH_API_EOL_KEY = "api-key"
+    settings.AUTH_API_CONNECT_TIMEOUT_SECONDS = 5
+    settings.AUTH_API_TIMEOUT_SECONDS = 60
+
+
+def _usar_resposta_eol(
+    monkeypatch: pytest.MonkeyPatch,
+    resposta: FakeResponse,
+) -> None:
+    """Faz o serviço usar o client real com a resposta HTTP informada."""
+
+    def _fabrica(*_args: object, **_kwargs: object) -> EolAdapter:
+        return EolAdapter(client=EolClient(session=FakeSession(resposta)))
+
+    monkeypatch.setattr(
+        "apps.core.services.usuario_service.EolAdapter",
+        _fabrica,
+    )
+
+
+def _resposta_servidor_encontrado(rf: str) -> FakeResponse:
+    """Monta um HTTP 200 da EOL com o servidor localizado."""
+    payload = {
+        "rf": rf,
+        "cpf": "12345678901",
+        "email": "ana@example.org",
+        "cargos": [
+            {
+                "codigoCargo": 2640,
+                "descricaoCargo": "ASSISTENTE TECNICO DE EDUCACAO I",
+                "codigoUnidade": "121000",
+                "descricaoUnidade": "COCEU",
+                "codigoDre": "121000",
+                "contratoExterno": False,
+            }
+        ],
+        "nome": "ANA SILVA",
+        "inexistenteEol": False,
+    }
+    return FakeResponse(status_code=200, data=payload, content=b"{}")
+
+
 def test_consulta_servidor_por_rf(
     cliente_com_permissao_de_consulta: APIClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -220,6 +271,39 @@ def test_consulta_exige_rf(
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert response.data == {"detalhe": MENSAGEM_RF_OBRIGATORIO}
+
+
+@pytest.mark.parametrize("rf", ["12a4567", "12345678"])
+def test_consulta_rejeita_rf_fora_do_tamanho(
+    cliente_com_permissao_de_consulta: APIClient,
+    rf: str,
+) -> None:
+    """RF com letra ou com mais de 7 dígitos não segue para a EOL."""
+    response = cliente_com_permissao_de_consulta.get(
+        URL_CONSULTA,
+        {"rf": rf},
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data == {"detalhe": MENSAGEM_RF_INVALIDO}
+
+
+@pytest.mark.parametrize("rf", ["12a4567", "12345678"])
+def test_cadastro_rejeita_rf_fora_do_tamanho(
+    cliente_com_permissao_de_cadastro: APIClient,
+    rf: str,
+) -> None:
+    """Cadastro com RF inválido responde 400 antes da consulta na EOL."""
+    Group.objects.get_or_create(name="GESTOR_DICEU")
+
+    response = cliente_com_permissao_de_cadastro.post(
+        URL_USUARIOS,
+        {"rf": rf, "tipo_perfil": "GESTOR_DICEU"},
+        format="json",
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data == {"detalhe": MENSAGEM_RF_INVALIDO}
 
 
 @pytest.mark.parametrize(
@@ -290,19 +374,97 @@ def test_cadastra_servidor_com_perfil_e_cargo_permitido(
 
 def test_cadastro_rejeita_rf_duplicado(
     cliente_com_permissao_de_cadastro: APIClient,
+    usuario: Usuario,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Any,
 ) -> None:
-    """Impede um segundo cadastro do mesmo servidor."""
+    """Busca o RF já cadastrado e, ao salvar, repete a frase do toast.
+
+    Salvar e Salvar e Cadastrar Novo enviam este mesmo POST.
+    """
+    _configurar_eol(settings)
+    permissao = Permission.objects.get(
+        content_type__app_label="core",
+        codename="visualizar_usuarios",
+    )
+    usuario.user_permissions.add(permissao)
     UsuarioFactory.create(rf="7070707", username="usuario-7070707")
     Group.objects.get_or_create(name="GESTOR_DICEU")
+    _usar_resposta_eol(
+        monkeypatch,
+        _resposta_servidor_encontrado("7070707"),
+    )
 
+    consulta = cliente_com_permissao_de_cadastro.get(
+        URL_CONSULTA,
+        {"rf": "7070707"},
+    )
     response = cliente_com_permissao_de_cadastro.post(
         URL_USUARIOS,
         {"rf": "7070707", "tipo_perfil": "GESTOR_DICEU"},
         format="json",
     )
 
+    assert consulta.status_code == status.HTTP_200_OK
+    assert consulta.data["nome_completo"] == "ANA SILVA"
+    assert consulta.data["rf"] == "7070707"
     assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert response.data == {"detalhe": MENSAGEM_SERVIDOR_DUPLICADO}
+    assert response.data == {
+        "detalhe": "Já existe servidor cadastrado com este RF.",
+    }
+    assert (
+        MENSAGEM_SERVIDOR_DUPLICADO
+        == "Já existe servidor cadastrado com este RF."
+    )
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    [
+        FakeResponse(
+            status_code=601,
+            data=(
+                "Sem informações na base de dados para o "
+                "Código Rf informado"
+            ),
+            content=(
+                b'"Sem informa\xc3\xa7\xc3\xb5es na base de dados '
+                b'para o C\xc3\xb3digo Rf informado"'
+            ),
+        ),
+        FakeResponse(
+            status_code=200,
+            data={
+                "rf": "0000001",
+                "cpf": "",
+                "email": "",
+                "cargos": None,
+                "nome": "",
+                "inexistenteEol": True,
+            },
+            content=b"{}",
+        ),
+    ],
+)
+def test_consulta_rf_ausente_na_eol_informa_servidor_nao_encontrado(
+    cliente_com_permissao_de_consulta: APIClient,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Any,
+    resposta: FakeResponse,
+) -> None:
+    """RF sem cadastro na EOL usa a mensagem de servidor não encontrado."""
+    _configurar_eol(settings)
+    _usar_resposta_eol(monkeypatch, resposta)
+
+    response = cliente_com_permissao_de_consulta.get(
+        URL_CONSULTA,
+        {"rf": "0000001"},
+    )
+
+    mensagem = "Não foi possível encontrar o servidor com o RF informado."
+    assert ServidorNaoEncontradoError.default_message == mensagem
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.data == {"detalhe": mensagem}
 
 
 def test_cadastro_rejeita_perfil_fora_do_catalogo(

@@ -12,9 +12,11 @@ from apps.core.permission_catalog import PERFIS
 MENSAGEM_RF_OBRIGATORIO = (
     "Informe o Registro Funcional (RF) para realizar a consulta."
 )
-MENSAGEM_SERVIDOR_DUPLICADO = (
-    "Erro: já existe servidor cadastrado com este RF."
+MENSAGEM_RF_INVALIDO = (
+    "Erro: o Registro Funcional (RF) deve ter até 7 dígitos."
 )
+TAMANHO_MAXIMO_RF = 7
+MENSAGEM_SERVIDOR_DUPLICADO = "Já existe servidor cadastrado com este RF."
 MENSAGEM_PERFIL_INVALIDO = "Erro: tipo de perfil inválido."
 MENSAGEM_PERFIL_INDISPONIVEL = "Erro: o perfil informado não está disponível."
 MENSAGEM_CARGO_INVALIDO = "Erro: código de cargo inválido."
@@ -33,10 +35,12 @@ def validar_codigo_cargo_filtro(cargo: str | int | None) -> int | None:
 
 
 def validar_rf_informado(rf: str | None) -> str:
-    """Exige o RF e devolve o valor sem espaços nas bordas."""
+    """Exige um RF numérico de até 7 dígitos, sem espaços nas bordas."""
     codigo = (rf or "").strip()
     if not codigo:
         raise ValidationError({"rf": MENSAGEM_RF_OBRIGATORIO})
+    if not codigo.isdigit() or len(codigo) > TAMANHO_MAXIMO_RF:
+        raise ValidationError({"rf": MENSAGEM_RF_INVALIDO})
     return codigo
 
 
