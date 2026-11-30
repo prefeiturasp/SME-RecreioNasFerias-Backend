@@ -62,7 +62,13 @@ from apps.integracoes.eol.exceptions import (
             OpenApiParameter(
                 name="cpf",
                 type=OpenApiTypes.STR,
-                description="Filtra por CPF",
+                description="Filtra por CPF do responsável",
+                required=False,
+            ),
+            OpenApiParameter(
+                name="cpf_participante",
+                type=OpenApiTypes.STR,
+                description="Filtra pelo CPF do participante",
                 required=False,
             ),
             OpenApiParameter(
@@ -111,6 +117,9 @@ class InscricaoViewSet(viewsets.ModelViewSet):
                 polo=self.request.query_params.get("polo"),
                 codigo_eol=self.request.query_params.get("codigo_eol"),
                 cpf=self.request.query_params.get("cpf"),
+                cpf_participante=self.request.query_params.get(
+                    "cpf_participante"
+                ),
                 nome_participante=self.request.query_params.get(
                     "nome_participante"
                 ),

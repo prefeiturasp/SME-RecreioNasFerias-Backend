@@ -33,6 +33,12 @@ class PermissaoPorAcao(BasePermission):
         return bool(codename and user.has_perm(f"core.{codename}"))
 
 
+class PermissaoUsuario(PermissaoPorAcao):
+    """Aplica a matriz RBAC às ações de usuários."""
+
+    recurso = "usuarios"
+
+
 class PermissaoConsultaPerfis(BasePermission):
     """Permite consultar papéis a quem pode visualizar usuários."""
 

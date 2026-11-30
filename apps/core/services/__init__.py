@@ -6,10 +6,18 @@ from apps.core.services.auth_service import (
     AuthService,
     CargoNaoAutorizadoError,
 )
+from apps.core.services.cargo_service import CargoService
+from apps.core.services.usuario_service import (
+    ServidorConsultado,
+    UsuarioService,
+)
 
 __all__ = [
     "AuthAuditService",
     "AuthService",
     "AuthenticatedSessionData",
+    "CargoService",
     "CargoNaoAutorizadoError",
+    "ServidorConsultado",
+    "UsuarioService",
 ]

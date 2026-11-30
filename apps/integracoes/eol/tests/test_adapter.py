@@ -4,19 +4,32 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from apps.integracoes.eol.adapter import EolAdapter
+from apps.integracoes.eol.client import EolClient
 from apps.integracoes.eol.constants import CODIGO_CARGO_DIRETOR_ESCOLA
-from apps.integracoes.eol.exceptions import EolIndisponivelError
+from apps.integracoes.eol.exceptions import (
+    ConsultaServidorIndisponivelError,
+    EolConfigError,
+    EolContratoError,
+    EolError,
+    EolIndisponivelError,
+    ServidorNaoEncontradoError,
+)
 from apps.integracoes.eol.port import (
     AlunoEol,
+    CargoServidorEol,
     DadosUnidadeEol,
     DreEol,
     InformacoesAlunoEol,
     ParticipanteRedeEol,
+    ServidorEol,
     TipoEscolaEol,
     UnidadeEol,
     UnidadeRecreioEol,
 )
+from apps.integracoes.eol.tests.test_client import FakeResponse, FakeSession
 
 
 class FakeClient:
@@ -36,6 +49,9 @@ class FakeClient:
         alunos_por_cpf: list[dict[str, Any]] | None = None,
         informacoes: dict[str, Any] | None = None,
         turmas: dict[int, dict[str, Any]] | None = None,
+        servidor: dict[str, Any] | None = None,
+        falha_servidor: EolError | None = None,
+        cargos: list[dict[str, Any]] | None = None,
     ) -> None:
         """Inicializa o fake com os payloads que serão devolvidos."""
         self.unidades = unidades or []
@@ -49,11 +65,15 @@ class FakeClient:
         self.alunos_por_cpf = alunos_por_cpf or []
         self.informacoes = informacoes
         self.turmas = turmas or {}
+        self.servidor = servidor
+        self.falha_servidor = falha_servidor
+        self.cargos = cargos
         self.calls_obter_dados: list[str] = []
         self.calls_obter_diretor: list[tuple[str, int]] = []
         self.calls_alunos_por_cpf: list[str] = []
         self.calls_informacoes: list[str] = []
         self.calls_turma: list[int] = []
+        self.calls_servidor: list[str] = []
 
     def listar_todas_unidades(self) -> list[dict[str, Any]]:
         """Devolve o catalogo bruto configurado."""
@@ -116,6 +136,20 @@ class FakeClient:
         self.calls_turma.append(codigo_turma)
         return self.turmas.get(codigo_turma)
 
+    def obter_dados_servidor(
+        self,
+        codigo_rf: str,
+    ) -> dict[str, Any] | None:
+        """Devolve o servidor bruto ou simula a falha configurada."""
+        self.calls_servidor.append(codigo_rf)
+        if self.falha_servidor is not None:
+            raise self.falha_servidor
+        return self.servidor
+
+    def obter_cargos(self) -> list[dict[str, Any]] | None:
+        """Devolve o catálogo de cargos configurado."""
+        return self.cargos
+
 
 def _unidade_bruta(codigo: str, sigla: str) -> dict[str, Any]:
     """Monta um item de catalogo bruto para os testes."""
@@ -127,6 +161,15 @@ def _unidade_bruta(codigo: str, sigla: str) -> dict[str, Any]:
         "siglaDRE": "IP",
         "codigoDRE": "10",
     }
+
+
+def test_listar_cargos_delega_para_o_client() -> None:
+    """Retorna o catálogo bruto fornecido pelo client EOL."""
+    cargos = [{"codigoCargo": 123, "nomeCargo": "Teste"}]
+
+    resultado = EolAdapter(client=FakeClient(cargos=cargos)).listar_cargos()
+
+    assert resultado == cargos
 
 
 def test_listar_tipos_escola_normaliza_catalogo() -> None:
@@ -1120,3 +1163,220 @@ def test_consultar_participante_por_cpf_herda_turma_do_ultimo() -> None:
     assert participante.ano == "7"
     assert client.calls_informacoes == ["1234567"]
     assert client.calls_turma == [3026805]
+
+
+def _servidor_bruto() -> dict[str, Any]:
+    """Monta o payload de exemplo da consulta por registro funcional."""
+    return {
+        "rf": "8080640",
+        "cpf": "22712612876",
+        "email": "vania.montefusco@sme.prefeitura.sp.gov.br",
+        "cargos": [
+            {
+                "codigoCargo": 2640,
+                "descricaoCargo": "ASSISTENTE TECNICO DE EDUCACAO I",
+                "codigoUnidade": "121000",
+                "descricaoUnidade": (
+                    "COORDENADORIA DOS CENTROS EDUCACIONAIS "
+                    "UNIFICADOS - COCEU"
+                ),
+                "codigoDre": "121000",
+                "contratoExterno": False,
+            }
+        ],
+        "nome": "VANIA FERREIRA DA SILVA CANEKI",
+        "inexistenteEol": False,
+    }
+
+
+def _servidor_esperado() -> ServidorEol:
+    """Monta o servidor já normalizado a partir do exemplo."""
+    return ServidorEol(
+        rf="8080640",
+        cpf="22712612876",
+        email="vania.montefusco@sme.prefeitura.sp.gov.br",
+        nome="VANIA FERREIRA DA SILVA CANEKI",
+        cargos=(
+            CargoServidorEol(
+                codigo_cargo=2640,
+                descricao_cargo="ASSISTENTE TECNICO DE EDUCACAO I",
+                codigo_unidade="121000",
+                descricao_unidade=(
+                    "COORDENADORIA DOS CENTROS EDUCACIONAIS "
+                    "UNIFICADOS - COCEU"
+                ),
+                codigo_dre="121000",
+                contrato_externo=False,
+            ),
+        ),
+    )
+
+
+def test_consultar_servidor_normaliza_payload() -> None:
+    """Converte o exemplo da SME em nome, cargo, unidade, e-mail e CPF."""
+    client = FakeClient(servidor=_servidor_bruto())
+
+    servidor = EolAdapter(client=client).consultar_servidor(" 8080640 ")
+
+    assert servidor == _servidor_esperado()
+    assert client.calls_servidor == [" 8080640 "]
+
+
+def test_consultar_servidor_limpa_textos_e_ignora_cargo_invalido() -> None:
+    """Texto com borda some e item de cargo que não é objeto é ignorado."""
+    bruto = _servidor_bruto()
+    bruto["nome"] = " VANIA FERREIRA DA SILVA CANEKI "
+    bruto["email"] = " vania.montefusco@sme.prefeitura.sp.gov.br "
+    bruto["cargos"] = [
+        {
+            "descricaoCargo": " ASSISTENTE TECNICO DE EDUCACAO I ",
+            "codigoUnidade": " 121000 ",
+            "descricaoUnidade": " COCEU ",
+            "codigoDre": " 121000 ",
+            "contratoExterno": "false",
+        },
+        "item-invalido",
+    ]
+    client = FakeClient(servidor=bruto)
+
+    servidor = EolAdapter(client=client).consultar_servidor("8080640")
+
+    assert servidor.nome == "VANIA FERREIRA DA SILVA CANEKI"
+    assert servidor.email == "vania.montefusco@sme.prefeitura.sp.gov.br"
+    assert servidor.cargos == (
+        CargoServidorEol(
+            codigo_cargo=0,
+            descricao_cargo="ASSISTENTE TECNICO DE EDUCACAO I",
+            codigo_unidade="121000",
+            descricao_unidade="COCEU",
+            codigo_dre="121000",
+            contrato_externo=False,
+        ),
+    )
+
+
+def test_consultar_servidor_aceita_servidor_sem_cargos() -> None:
+    """Servidor localizado sem lista de cargos continua encontrado."""
+    bruto = _servidor_bruto()
+    bruto["cargos"] = None
+    client = FakeClient(servidor=bruto)
+
+    servidor = EolAdapter(client=client).consultar_servidor("8080640")
+
+    assert servidor.nome == "VANIA FERREIRA DA SILVA CANEKI"
+    assert servidor.cargos == ()
+
+
+def test_consultar_servidor_nao_esconde_flag_que_nao_e_bool() -> None:
+    """Só ``inexistenteEol`` booleano verdadeiro significa RF ausente."""
+    bruto = _servidor_bruto()
+    bruto["inexistenteEol"] = "true"
+    client = FakeClient(servidor=bruto)
+
+    servidor = EolAdapter(client=client).consultar_servidor("8080640")
+
+    assert servidor == _servidor_esperado()
+
+
+def test_consultar_servidor_rejeita_rf_ausente() -> None:
+    """HTTP 404 vira a mensagem de servidor não encontrado."""
+    client = FakeClient()
+    adapter = EolAdapter(client=client)
+
+    with pytest.raises(
+        ServidorNaoEncontradoError,
+        match="Não foi possível encontrar o servidor com o RF informado.",
+    ):
+        adapter.consultar_servidor("8080640")
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    [
+        FakeResponse(status_code=204, data={}),
+        FakeResponse(status_code=200, content=b""),
+        FakeResponse(
+            status_code=601,
+            data=(
+                "Sem informações na base de dados para o "
+                "Código Rf informado"
+            ),
+            content=(
+                b'"Sem informa\xc3\xa7\xc3\xb5es na base de dados '
+                b'para o C\xc3\xb3digo Rf informado"'
+            ),
+        ),
+    ],
+)
+def test_consultar_servidor_trata_ausencia_como_nao_encontrado(
+    settings: Any,
+    resposta: FakeResponse,
+) -> None:
+    """HTTP 204, corpo vazio e 601 usam a mensagem de RF não localizado."""
+    settings.AUTH_API_BASE_URL = "https://eol.exemplo.gov.br"
+    settings.AUTH_API_EOL_KEY = "api-key"
+    settings.AUTH_API_CONNECT_TIMEOUT_SECONDS = 5
+    settings.AUTH_API_TIMEOUT_SECONDS = 60
+    adapter = EolAdapter(client=EolClient(session=FakeSession(resposta)))
+
+    with pytest.raises(
+        ServidorNaoEncontradoError,
+        match="Não foi possível encontrar o servidor com o RF informado.",
+    ):
+        adapter.consultar_servidor("8080640")
+
+
+def test_consultar_servidor_rejeita_inexistente_na_eol() -> None:
+    """``inexistenteEol`` verdadeiro também é RF não encontrado."""
+    bruto = _servidor_bruto()
+    bruto["inexistenteEol"] = True
+    bruto["nome"] = "VANIA FERREIRA DA SILVA CANEKI"
+    client = FakeClient(servidor=bruto)
+    adapter = EolAdapter(client=client)
+
+    with pytest.raises(
+        ServidorNaoEncontradoError,
+        match="Não foi possível encontrar o servidor com o RF informado.",
+    ):
+        adapter.consultar_servidor("8080640")
+
+
+def test_consultar_servidor_traduz_falha_de_rede() -> None:
+    """Falha da fonte vira mensagem estável e preserva a causa."""
+    origem = EolIndisponivelError("falha de rede")
+    client = FakeClient(falha_servidor=origem)
+    adapter = EolAdapter(client=client)
+
+    with pytest.raises(
+        ConsultaServidorIndisponivelError,
+        match="A consulta não pôde ser realizada. Tente novamente.",
+    ) as contexto:
+        adapter.consultar_servidor("8080640")
+
+    assert contexto.value.__cause__ is origem
+
+
+def test_consultar_servidor_traduz_contrato_invalido() -> None:
+    """Corpo fora do contrato também permite nova tentativa."""
+    origem = EolContratoError("formato inesperado")
+    client = FakeClient(falha_servidor=origem)
+    adapter = EolAdapter(client=client)
+
+    with pytest.raises(
+        ConsultaServidorIndisponivelError,
+        match="A consulta não pôde ser realizada. Tente novamente.",
+    ) as contexto:
+        adapter.consultar_servidor("8080640")
+
+    assert contexto.value.__cause__ is origem
+
+
+def test_consultar_servidor_propaga_erro_de_configuracao() -> None:
+    """Configuração ausente não vira falha retentável da consulta."""
+    client = FakeClient(
+        falha_servidor=EolConfigError("AUTH_API_BASE_URL nao configurada.")
+    )
+    adapter = EolAdapter(client=client)
+
+    with pytest.raises(EolConfigError, match="AUTH_API_BASE_URL"):
+        adapter.consultar_servidor("8080640")
