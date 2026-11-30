@@ -412,7 +412,7 @@ class EolClient:
             EolContratoError: Quando a resposta não seguir o contrato esperado.
         """
         self._validar_configuracao()
-        url = f"{settings.AUTH_API_BASE_URL}/api/cargos/"
+        url = f"{settings.AUTH_API_BASE_URL}/api/cargos"
         response = self._requisicao("GET", url)
 
         self._garantir_sucesso_http(response, "obter cargos")
