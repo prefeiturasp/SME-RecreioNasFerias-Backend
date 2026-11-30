@@ -2,6 +2,7 @@
 
 from rest_framework import serializers
 
+from apps.core.utils.cpf import anonimizar_cpf
 from apps.edicoes.api.serializers.edicao_serializer import (
     EdicaoResumoSerializer,
 )
@@ -130,6 +131,7 @@ class InscricaoCadastroSerializer(serializers.ModelSerializer):
 class InscricaoListagemSerializer(serializers.ModelSerializer):
     """Contrato enxuto da listagem de participantes."""
 
+    cpf_participante_anonimizado = serializers.SerializerMethodField()
     polo = serializers.SlugRelatedField(
         slug_field="uuid", read_only=True, allow_null=True
     )
@@ -150,6 +152,12 @@ class InscricaoListagemSerializer(serializers.ModelSerializer):
         source="get_status_display", read_only=True, allow_null=True
     )
 
+    def get_cpf_participante_anonimizado(
+        self, inscricao: Inscricao
+    ) -> str | None:
+        """Retorna o CPF do participante com exposição parcial dos dígitos."""
+        return anonimizar_cpf(inscricao.cpf_participante)
+
     class Meta:
         """Configuração do contrato de listagem."""
 
@@ -163,6 +171,7 @@ class InscricaoListagemSerializer(serializers.ModelSerializer):
             "edicao",
             "codigo_eol",
             "cpf",
+            "cpf_participante_anonimizado",
             "nome_participante",
             "grupo",
             "grupo_label",
