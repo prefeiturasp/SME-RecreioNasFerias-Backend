@@ -233,7 +233,7 @@ def test_obter_cargos_envia_requisicao_esperada(settings: Any) -> None:
     assert dados == payload
     assert session.request_args == {
         "method": "GET",
-        "url": "https://eol.exemplo.gov.br/api/cargos/",
+        "url": "https://eol.exemplo.gov.br/api/cargos",
         "headers": {"x-api-eol-key": "api-key"},
         "timeout": (5, 60),
     }
