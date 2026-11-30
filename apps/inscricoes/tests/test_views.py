@@ -145,12 +145,14 @@ def test_lista_aplica_filtros_e_retorna_polo_nome(
 
 
 @pytest.mark.parametrize(
-    "cpf_consultado", ["24681357900", "246.813.579-00", "6813"]
+    ("cpf_consultado", "com_mascara"),
+    [("24681357900", False), ("246.813.579-00", True), ("6813", False)],
 )
-def test_lista_filtra_cpf_responsavel_com_ou_sem_pontuacao(
+def test_lista_filtra_pelo_cpf_do_responsavel_no_formato_armazenado(
     cliente_autenticado: APIClient,
     inscricao_factory: Callable[..., Inscricao],
     cpf_consultado: str,
+    com_mascara: bool,
 ) -> None:
     sem_pontuacao = inscricao_factory(cpf="24681357900")
     com_pontuacao = inscricao_factory(cpf="246.813.579-00")
@@ -159,20 +161,18 @@ def test_lista_filtra_cpf_responsavel_com_ou_sem_pontuacao(
     resposta = cliente_autenticado.get(URL, {"cpf": cpf_consultado})
 
     assert resposta.status_code == status.HTTP_200_OK
-    assert resposta.data["count"] == 2
-    assert {item["uuid"] for item in resposta.data["results"]} == {
-        str(sem_pontuacao.uuid),
-        str(com_pontuacao.uuid),
-    }
+    assert resposta.data["count"] == 1
+    esperado = com_pontuacao if com_mascara else sem_pontuacao
+    assert resposta.data["results"][0]["uuid"] == str(esperado.uuid)
 
 
 @pytest.mark.parametrize(
     "filtros",
     [
         {"cpf": "24681357900"},
-        {"cpf_participante": "975.318.642-00"},
+        {"cpf_participante": "97531864200"},
         {"cpf_participante": "975"},
-        {"cpf": "246.813.579-00", "cpf_participante": "97531864200"},
+        {"cpf": "24681357900", "cpf_participante": "97531864200"},
     ],
 )
 def test_lista_mantem_filtros_de_cpf_ao_mudar_de_pagina(
@@ -184,7 +184,7 @@ def test_lista_mantem_filtros_de_cpf_ao_mudar_de_pagina(
         cpf="24681357900", cpf_participante="97531864200"
     )
     segunda_inscricao = inscricao_factory(
-        cpf="246.813.579-00", cpf_participante="975.318.642-00"
+        cpf="24681357900", cpf_participante="97531864200"
     )
     inscricao_factory()
     parametros = {**filtros, "page_size": "1"}
@@ -209,11 +209,11 @@ def test_lista_filtra_cpf_participante_com_ou_sem_pontuacao(
     cpf_consultado: str,
 ) -> None:
     rascunho = inscricao_factory(
-        cpf="24681357900", cpf_participante="12345678912"
+        cpf="24681357900", cpf_participante=cpf_consultado
     )
     cancelada = inscricao_factory(
         cpf="975.318.642-00",
-        cpf_participante="123.456.789-12",
+        cpf_participante=cpf_consultado,
         status=StatusInscricao.CANCELADA,
     )
     inscricao_factory(cpf="12345678912", cpf_participante="12345678999")
@@ -230,7 +230,7 @@ def test_lista_filtra_cpf_participante_com_ou_sem_pontuacao(
         str(cancelada.uuid): cancelada.cpf,
     }
     for item in resultados:
-        assert item["cpf_participante_mascarado"] == "123.XXX.XXX-12"
+        assert item["cpf_participante_anonimizado"] == "123.XXX.XXX-12"
         assert "cpf_participante" not in item
 
     resposta = cliente_autenticado.get(
@@ -245,20 +245,18 @@ def test_lista_filtra_cpf_participante_com_ou_sem_pontuacao(
 
     assert detalhe.status_code == status.HTTP_200_OK
     assert detalhe.data["cpf"] == cancelada.cpf
-    assert detalhe.data["cpf_participante"] == "123.456.789-12"
+    assert detalhe.data["cpf_participante"] == cpf_consultado
 
 
-@pytest.mark.parametrize(
-    "cpf_consultado", ["1", "154", "1543", "154.3", "1543089725"]
-)
-def test_lista_filtra_pelo_inicio_do_cpf_participante(
+@pytest.mark.parametrize("cpf_consultado", ["1", "154", "308"])
+def test_lista_filtra_por_trecho_do_cpf_participante(
     cliente_autenticado: APIClient,
     inscricao_factory: Callable[..., Inscricao],
     cpf_consultado: str,
 ) -> None:
     com_pontuacao = inscricao_factory(cpf_participante="154.308.972-58")
     sem_pontuacao = inscricao_factory(cpf_participante="15430897259")
-    inscricao_factory(cpf="15430897258", cpf_participante="71543063915")
+    inscricao_factory(cpf="15430897258", cpf_participante="72550762925")
 
     resposta = cliente_autenticado.get(
         URL, {"cpf_participante": cpf_consultado}
@@ -272,13 +270,15 @@ def test_lista_filtra_pelo_inicio_do_cpf_participante(
     }
 
 
-def test_lista_nao_filtra_por_digitos_no_meio_do_cpf_participante(
+def test_lista_nao_ignora_pontuacao_do_cpf_participante_armazenado(
     cliente_autenticado: APIClient,
     inscricao_factory: Callable[..., Inscricao],
 ) -> None:
     inscricao_factory(cpf_participante="154.308.972-58")
 
-    resposta = cliente_autenticado.get(URL, {"cpf_participante": "543"})
+    resposta = cliente_autenticado.get(
+        URL, {"cpf_participante": "15430897258"}
+    )
 
     assert resposta.status_code == status.HTTP_200_OK
     assert resposta.data["count"] == 0

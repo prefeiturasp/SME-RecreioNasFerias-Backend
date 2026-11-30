@@ -295,7 +295,7 @@ def test_serializer_listagem_expoe_nome_do_polo(
         ("１２３４５６７８９１２", None),
     ],
 )
-def test_serializer_listagem_expoe_cpf_responsavel_e_participante_mascarado(
+def test_serializer_listagem_expoe_cpf_responsavel_e_participante_anonimizado(
     inscricao_factory: type[InscricaoFactory],
     cpf_participante: str,
     esperado: str | None,
@@ -306,7 +306,7 @@ def test_serializer_listagem_expoe_cpf_responsavel_e_participante_mascarado(
 
     dados = InscricaoListagemSerializer(inscricao).data
 
-    assert dados["cpf_participante_mascarado"] == esperado
+    assert dados["cpf_participante_anonimizado"] == esperado
     assert dados["cpf"] == inscricao.cpf
     assert "cpf_participante" not in dados
 

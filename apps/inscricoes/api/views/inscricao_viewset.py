@@ -68,7 +68,7 @@ from apps.integracoes.eol.exceptions import (
             OpenApiParameter(
                 name="cpf_participante",
                 type=OpenApiTypes.STR,
-                description="Filtra por CPF ou início do CPF do participante",
+                description="Filtra pelo CPF do participante",
                 required=False,
             ),
             OpenApiParameter(

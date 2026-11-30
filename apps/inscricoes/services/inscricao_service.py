@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import QuerySet, Value
-from django.db.models.functions import Replace
+from django.db.models import QuerySet
 from django.utils import timezone
 
-from apps.core.utils.cpf import formatar_cpf, remover_pontuacao_cpf
+from apps.core.utils.cpf import formatar_cpf
 from apps.definicoes_polos.constants import TipoPolo
 from apps.edicoes.constants import StatusEdicao
 from apps.edicoes.services.edicao_service import EdicaoService
@@ -29,10 +27,6 @@ from apps.integracoes.eol.adapter import EolAdapter
 from apps.integracoes.eol.port import EolPort, ParticipanteRedeEol
 from apps.polos.constants import StatusPolo
 from apps.polos.models import Polo
-
-
-def _cpf_sem_pontuacao(campo: str) -> Replace:
-    return Replace(Replace(campo, Value(".")), Value("-"))
 
 
 class InscricaoService:
@@ -122,22 +116,11 @@ class InscricaoService:
             valor = str(filtros["codigo_eol"]).strip()
             consulta = consulta.filter(codigo_eol__icontains=valor)
         if filtros.get("cpf"):
-            cpf = str(filtros["cpf"]).strip()
-            valor = remover_pontuacao_cpf(cpf)
-            if cpf and not valor:
-                return consulta.none()
-            consulta = consulta.alias(
-                cpf_sem_pontuacao=_cpf_sem_pontuacao("cpf")
-            ).filter(cpf_sem_pontuacao__icontains=valor)
+            valor = str(filtros["cpf"]).strip()
+            consulta = consulta.filter(cpf__icontains=valor)
         if filtros.get("cpf_participante"):
-            cpf = str(filtros["cpf_participante"]).strip()
-            digitos = remover_pontuacao_cpf(cpf)
-            if not re.fullmatch(r"\d{1,11}", digitos, flags=re.ASCII):
-                return consulta.none()
-            lookup = "exact" if len(digitos) == 11 else "startswith"
-            consulta = consulta.alias(
-                cpf_participante_limpo=_cpf_sem_pontuacao("cpf_participante")
-            ).filter(**{f"cpf_participante_limpo__{lookup}": digitos})
+            valor = str(filtros["cpf_participante"]).strip()
+            consulta = consulta.filter(cpf_participante__icontains=valor)
         if filtros.get("nome_participante"):
             consulta = consulta.filter(
                 nome_participante__icontains=str(

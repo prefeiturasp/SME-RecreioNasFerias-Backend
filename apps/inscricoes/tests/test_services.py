@@ -57,7 +57,7 @@ def test_service_lista_obtem_e_filtra_inscricoes(
             polo=esperado.polo.uuid,
             codigo_eol=" 1234567 ",
             cpf="111111",
-            cpf_participante="1543",
+            cpf_participante="154.3",
             nome_participante="alice",
             grupo=GrupoInscricao.ONZE_A_14_ANOS,
             status=StatusInscricao.COMPLETA,
