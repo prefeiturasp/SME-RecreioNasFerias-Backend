@@ -32,6 +32,12 @@ MENSAGEM_CPF_OBRIGATORIO = "Informe o CPF do responsável."
 MENSAGEM_CPF_NAO_ENCONTRADO = (
     "CPF não encontrado. Verifique o número digitado e tente novamente."
 )
+MENSAGEM_NOME_RESPONSAVEL_INSCRICAO = (
+    "Informe o nome do(a) responsável pela inscrição."
+)
+MENSAGEM_CPF_RESPONSAVEL_INSCRICAO = (
+    "Informe o CPF do(a) responsável pela inscrição."
+)
 
 CAMPOS_COMPLETUDE = (
     "tipo_estudante",
@@ -293,6 +299,29 @@ def validar_informacoes_de_saude(inscricao: object) -> None:
             raise ValidationError({campo: mensagem})
 
 
+def validar_responsavel_pela_inscricao(inscricao: object) -> None:
+    """Exige nome e CPF quando o responsável legal não faz a inscrição."""
+    realiza = getattr(inscricao, "responsavel_legal_realiza_inscricao", None)
+    if realiza is not False:
+        return
+
+    erros: dict[str, str] = {}
+    if not _preenchido(
+        getattr(inscricao, "responsavel_pela_inscricao_nome", "")
+    ):
+        erros["responsavel_pela_inscricao_nome"] = (
+            MENSAGEM_NOME_RESPONSAVEL_INSCRICAO
+        )
+    if not _preenchido(
+        getattr(inscricao, "responsavel_pela_inscricao_cpf", "")
+    ):
+        erros["responsavel_pela_inscricao_cpf"] = (
+            MENSAGEM_CPF_RESPONSAVEL_INSCRICAO
+        )
+    if erros:
+        raise ValidationError(erros)
+
+
 def validar_inscricao(inscricao: object) -> None:
     """Executa todas as validações de domínio da inscrição."""
     erros: dict[str, list[str]] = {}
@@ -301,6 +330,7 @@ def validar_inscricao(inscricao: object) -> None:
         validar_polo_e_dre,
         validar_unicidade,
         validar_informacoes_de_saude,
+        validar_responsavel_pela_inscricao,
     ):
         try:
             validador(inscricao)
