@@ -12,6 +12,7 @@ import environ
 # -----------------------------------------------------------------------------
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+APPS_DIR = BASE_DIR / "apps"
 
 env = environ.Env()
 arquivo_env = BASE_DIR / ".env"
@@ -75,6 +76,24 @@ AUTH_CODIGO_SISTEMA = env.int("AUTH_CODIGO_SISTEMA", default=1009)
 PRIMEIRO_ADMIN_COCEU_RF = env.str(
     "PRIMEIRO_ADMIN_COCEU_RF", default="8080640"
 ).strip()
+
+FRONTEND_URL = env("FRONTEND_URL", default="")
+
+# -----------------------------------------------------------------------------
+# E-mail
+# -----------------------------------------------------------------------------
+
+EMAIL_BACKEND = env(
+    "DJANGO_EMAIL_BACKEND",
+    default="django.core.mail.backends.smtp.EmailBackend",
+)
+EMAIL_HOST = env("EMAIL_HOST")
+EMAIL_PORT = env.int("EMAIL_PORT")
+EMAIL_HOST_USER = env("EMAIL_HOST_USER")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS")
+EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
 
 
 # -----------------------------------------------------------------------------
@@ -145,7 +164,7 @@ ROOT_URLCONF = "config.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [str(APPS_DIR / "templates")],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [

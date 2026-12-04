@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+
+from django.conf import settings
 from dataclasses import dataclass
 
 from django.contrib.auth.models import Group
@@ -19,7 +22,9 @@ from apps.core.validators import (
 )
 from apps.integracoes.eol.adapter import EolAdapter
 from apps.integracoes.eol.port import EolPort, ServidorEol
+from apps.core.services.envia_email_service import EnviaEmailService
 
+logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class ServidorConsultado:
@@ -120,12 +125,39 @@ class UsuarioService:
             is_active=True,
         )
         usuario.set_unusable_password()
+
         try:
             with transaction.atomic():
                 usuario.save()
                 usuario.groups.add(grupo)
+
         except IntegrityError as exc:
             raise ValidationError({"rf": MENSAGEM_SERVIDOR_DUPLICADO}) from exc
+
+        link_acesso = f"{settings.FRONTEND_URL}"
+        logger.info(f"Link de acesso gerado: {link_acesso}")
+
+        try:
+            EnviaEmailService.enviar(
+                destinatario=usuario.email,
+                assunto=(
+                    "Acesso concedido ao sistema Recreio nas Férias"
+                ),
+                template_html=(
+                    "emails/acesso_concedido.html"
+                ),
+                contexto={
+                    "nome_servidor": usuario.nome_completo,
+                    "link_acesso": link_acesso,
+                },
+            )
+        except Exception:
+            logger.exception(
+                "Falha ao enviar e-mail de acesso para o usuário %s; "
+                "Porém o cadastro foi realizado.",
+                usuario.pk,
+            )
+
         return (
             Usuario.objects.select_related("cargo_permitido")
             .prefetch_related("groups")

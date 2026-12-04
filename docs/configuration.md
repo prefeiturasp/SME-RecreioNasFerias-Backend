@@ -90,6 +90,31 @@ A integração EOL de escolas reutiliza essa mesma família `AUTH_API_*`
 (`AUTH_API_BASE_URL`, `AUTH_API_EOL_KEY` e os timeouts). O detalhamento dessa
 borda fica em `docs/dominios/integracoes/eol/index.rst`.
 
+## E-mail
+
+| Variável | Descrição |
+| --- | --- |
+| `EMAIL_BACKEND` | backend Django selecionado para envio |
+| `EMAIL_HOST` | host do servidor SMTP |
+| `EMAIL_PORT` | porta do servidor SMTP |
+| `EMAIL_HOST_USER` | usuário SMTP |
+| `EMAIL_HOST_PASSWORD` | senha SMTP; mantenha o valor em segredo |
+| `EMAIL_USE_TLS` | habilita STARTTLS |
+| `EMAIL_TIMEOUT` | timeout de conexão SMTP, em segundos |
+| `DEFAULT_FROM_EMAIL` | remetente padrão das mensagens |
+
+Todas essas variáveis devem ser definidas no `.env` local ou no ambiente de
+execução da implantação. `config/settings.py` apenas lê os valores e os
+converte para as configurações Django correspondentes. `EMAIL_BACKEND` deve ser
+definido por ambiente. Exemplos:
+
+- desenvolvimento: `django.core.mail.backends.console.EmailBackend` para
+  imprimir as mensagens no terminal;
+- testes: `django.core.mail.backends.locmem.EmailBackend` para manter as
+  mensagens em memória;
+- produção: `django.core.mail.backends.smtp.EmailBackend`, com host,
+  credenciais e remetente configurados pelo ambiente.
+
 ## Runtime de produção
 
 | Variável | Padrão | Descrição |
