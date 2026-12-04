@@ -13,6 +13,16 @@ from apps.polos.api.serializers.polo_serializer import PoloResumoSerializer
 from apps.polos.models import Polo
 
 
+class TextoNuloVazio(serializers.CharField):
+    """Aceita JSON nulo e entrega texto vazio para a coluna."""
+
+    def validate_empty_values(self, data: object) -> tuple[bool, object]:
+        """Converte nulo em texto vazio antes da validação do DRF."""
+        if data is None:
+            data = ""
+        return super().validate_empty_values(data)
+
+
 class InscricaoCadastroSerializer(serializers.ModelSerializer):
     """Contrato de entrada e saída do formulário de inscrições."""
 
@@ -61,13 +71,13 @@ class InscricaoCadastroSerializer(serializers.ModelSerializer):
     responsavel_legal_realiza_inscricao = serializers.BooleanField(
         allow_null=True, required=False
     )
-    responsavel_pela_inscricao_nome = serializers.CharField(
+    responsavel_pela_inscricao_nome = TextoNuloVazio(
         max_length=255,
         allow_null=True,
         allow_blank=True,
         required=False,
     )
-    responsavel_pela_inscricao_cpf = serializers.CharField(
+    responsavel_pela_inscricao_cpf = TextoNuloVazio(
         max_length=14,
         allow_null=True,
         allow_blank=True,
@@ -144,18 +154,6 @@ class InscricaoCadastroSerializer(serializers.ModelSerializer):
             "idade",
             "aluno_rede_municipal",
         )
-
-    def validate_responsavel_pela_inscricao_nome(
-        self, valor: str | None
-    ) -> str:
-        """Grava texto vazio quando o nome não é informado."""
-        return valor or ""
-
-    def validate_responsavel_pela_inscricao_cpf(
-        self, valor: str | None
-    ) -> str:
-        """Grava texto vazio quando o CPF não é informado."""
-        return valor or ""
 
 
 class InscricaoListagemSerializer(serializers.ModelSerializer):
