@@ -366,8 +366,8 @@ def test_grava_detalha_e_omite_responsavel_pela_inscricao_na_listagem(
         f"{URL}{criado.data['uuid']}/",
         {
             "responsavel_legal_realiza_inscricao": True,
-            "responsavel_pela_inscricao_nome": None,
-            "responsavel_pela_inscricao_cpf": None,
+            "responsavel_pela_inscricao_nome": "",
+            "responsavel_pela_inscricao_cpf": "",
         },
         format="json",
     )

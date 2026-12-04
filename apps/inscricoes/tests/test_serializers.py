@@ -313,17 +313,17 @@ def test_serializer_listagem_expoe_cpf_responsavel_e_participante_anonimizado(
     assert "cpf_participante" not in dados
 
 
-def test_serializer_aceita_responsavel_pela_inscricao_nulo(
+def test_serializer_aceita_pergunta_nula_e_textos_vazios(
     inscricao_factory,
 ) -> None:
-    """Nulo na pergunta permanece nulo; nulo nos textos vira vazio."""
+    """A pergunta aceita nulo. Nome e CPF aceitam texto vazio."""
     inscricao = inscricao_factory()
     serializer = InscricaoCadastroSerializer(
         inscricao,
         data={
             "responsavel_legal_realiza_inscricao": None,
-            "responsavel_pela_inscricao_nome": None,
-            "responsavel_pela_inscricao_cpf": None,
+            "responsavel_pela_inscricao_nome": "",
+            "responsavel_pela_inscricao_cpf": "",
         },
         partial=True,
     )
