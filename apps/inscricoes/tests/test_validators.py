@@ -14,11 +14,14 @@ from apps.inscricoes.constants import (
     TipoEstudante,
 )
 from apps.inscricoes.validators import (
+    MENSAGEM_CPF_RESPONSAVEL_INSCRICAO,
+    MENSAGEM_NOME_RESPONSAVEL_INSCRICAO,
     calcular_idade_cheia,
     inscricao_eh_completa,
     validar_informacoes_de_saude,
     validar_inscricao,
     validar_polo_e_dre,
+    validar_responsavel_pela_inscricao,
     validar_tipo_e_grupo,
     validar_unicidade,
 )
@@ -373,6 +376,78 @@ def test_validar_inscricao_sem_erros(inscricao_factory) -> None:
     inscricao = inscricao_factory.build()
 
     assert validar_inscricao(inscricao) is None
+
+
+@pytest.mark.parametrize(
+    ("nome", "cpf", "campos"),
+    [
+        (
+            "",
+            "",
+            [
+                "responsavel_pela_inscricao_nome",
+                "responsavel_pela_inscricao_cpf",
+            ],
+        ),
+        (
+            "   ",
+            "   ",
+            [
+                "responsavel_pela_inscricao_nome",
+                "responsavel_pela_inscricao_cpf",
+            ],
+        ),
+        ("", "12345678909", ["responsavel_pela_inscricao_nome"]),
+        ("Tia Ana", "", ["responsavel_pela_inscricao_cpf"]),
+        ("Tia Ana", "   ", ["responsavel_pela_inscricao_cpf"]),
+    ],
+)
+def test_rejeita_identificacao_quando_outra_pessoa_inscreve(
+    nome: str,
+    cpf: str,
+    campos: list[str],
+) -> None:
+    """A resposta Não exige nome e CPF, e espaço em branco não conta."""
+    inscricao = SimpleNamespace(
+        responsavel_legal_realiza_inscricao=False,
+        responsavel_pela_inscricao_nome=nome,
+        responsavel_pela_inscricao_cpf=cpf,
+    )
+
+    with pytest.raises(ValidationError) as contexto:
+        validar_responsavel_pela_inscricao(inscricao)
+
+    assert list(contexto.value.message_dict) == campos
+    mensagens = _mensagens(contexto.value)
+    if "responsavel_pela_inscricao_nome" in campos:
+        assert MENSAGEM_NOME_RESPONSAVEL_INSCRICAO in mensagens
+    if "responsavel_pela_inscricao_cpf" in campos:
+        assert MENSAGEM_CPF_RESPONSAVEL_INSCRICAO in mensagens
+
+
+@pytest.mark.parametrize("realiza", [True, None])
+def test_aceita_inscricao_sem_identificacao_extra(
+    realiza: bool | None,
+) -> None:
+    """Sim e pergunta em branco não pedem nome nem CPF."""
+    inscricao = SimpleNamespace(
+        responsavel_legal_realiza_inscricao=realiza,
+        responsavel_pela_inscricao_nome="",
+        responsavel_pela_inscricao_cpf="",
+    )
+
+    assert validar_responsavel_pela_inscricao(inscricao) is None
+
+
+def test_aceita_identificacao_quando_outra_pessoa_inscreve() -> None:
+    """Não com nome e CPF preenchidos é uma inscrição válida."""
+    inscricao = SimpleNamespace(
+        responsavel_legal_realiza_inscricao=False,
+        responsavel_pela_inscricao_nome="Tia Ana",
+        responsavel_pela_inscricao_cpf="12345678909",
+    )
+
+    assert validar_responsavel_pela_inscricao(inscricao) is None
 
 
 def test_idade_cheia_antes_do_aniversario() -> None:
