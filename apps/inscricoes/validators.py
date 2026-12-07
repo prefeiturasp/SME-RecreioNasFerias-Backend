@@ -8,6 +8,7 @@ from datetime import date
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
+from apps.core.utils.cpf import cpfs_sao_iguais
 from apps.definicoes_polos.constants import TipoPolo
 from apps.definicoes_polos.models import DefinicaoPolo
 from apps.inscricoes.constants import GrupoInscricao, TipoEstudante
@@ -29,6 +30,10 @@ MENSAGEM_INSCRICAO_EOL_EXISTENTE = (
     "Já existe uma inscrição para este participante na edição vigente."
 )
 MENSAGEM_CPF_OBRIGATORIO = "Informe o CPF do responsável."
+MENSAGEM_CPFS_IGUAIS = (
+    "O CPF do responsável não pode ser igual ao CPF do estudante. "
+    "Verifique os dados informados."
+)
 MENSAGEM_CPF_NAO_ENCONTRADO = (
     "CPF não encontrado. Verifique o número digitado e tente novamente."
 )
@@ -222,6 +227,21 @@ def validar_unicidade(inscricao: object) -> None:
         raise ValidationError(erros)
 
 
+def validar_cpfs_distintos(inscricao: object) -> None:
+    """Impede a conclusão de inscrição externa com CPFs iguais."""
+    if getattr(inscricao, "tipo_estudante", None) != (
+        TipoEstudante.ESTUDANTE_EXTERNO
+    ):
+        return
+
+    cpf = getattr(inscricao, "cpf", None)
+    cpf_participante = getattr(inscricao, "cpf_participante", None)
+    if cpfs_sao_iguais(cpf, cpf_participante) and inscricao_eh_completa(
+        inscricao
+    ):
+        raise ValidationError({"cpf": MENSAGEM_CPFS_IGUAIS})
+
+
 def validar_informacoes_de_saude(inscricao: object) -> None:
     """Valida as informações de saúde do participante."""
     possui_deficiencia = getattr(inscricao, "possui_deficiencia", True)
@@ -300,6 +320,7 @@ def validar_inscricao(inscricao: object) -> None:
         validar_tipo_e_grupo,
         validar_polo_e_dre,
         validar_unicidade,
+        validar_cpfs_distintos,
         validar_informacoes_de_saude,
     ):
         try:

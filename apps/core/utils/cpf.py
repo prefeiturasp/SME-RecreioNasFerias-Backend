@@ -17,3 +17,14 @@ def anonimizar_cpf(cpf: str) -> str | None:
         return None
     digitos = cpf.replace(".", "").replace("-", "")
     return f"{digitos[:3]}.XXX.XXX-{digitos[-2:]}"
+
+
+def cpfs_sao_iguais(primeiro: str | None, segundo: str | None) -> bool:
+    """Compara dois CPFs completos desconsiderando a pontuação."""
+    primeiro, segundo = (
+        (cpf or "").strip().replace(".", "").replace("-", "")
+        for cpf in (primeiro, segundo)
+    )
+    return primeiro == segundo and bool(
+        re.fullmatch(r"\d{11}", primeiro, flags=re.ASCII)
+    )
