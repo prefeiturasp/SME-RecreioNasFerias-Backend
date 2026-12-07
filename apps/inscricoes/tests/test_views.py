@@ -368,6 +368,63 @@ def test_rede_sem_informacoes_de_grupo_permanece_rascunho(
     assert atualizado.data["status"] == StatusInscricao.COMPLETA
 
 
+@pytest.mark.parametrize(
+    "tipo",
+    [TipoEstudante.ESTUDANTE_EXTERNO, TipoEstudante.ESTUDANTE_DA_REDE],
+)
+def test_valida_cpfs_iguais_apenas_para_estudante_externo(
+    cliente_autenticado,
+    polo_factory,
+    definicao_polo_factory,
+    edicao_factory,
+    tipo: TipoEstudante,
+) -> None:
+    polo = polo_factory()
+    edicao = edicao_factory(
+        inscricoes_inicio=date.today(), inscricoes_fim=date.today()
+    )
+    definicao_polo_factory(polo=polo, edicao=edicao, tipo="oficial")
+    payload = _payload(polo, tipo=tipo)
+    if tipo == TipoEstudante.ESTUDANTE_DA_REDE:
+        payload.update(
+            codigo_eol="6034178",
+            unidade_educacional_codigo_eol="094633",
+            unidade_educacional_tipo="EMEI",
+        )
+    cpf_igual = "123.123.123-12"
+    mensagem = (
+        "O CPF do responsável não pode ser igual ao CPF do estudante. "
+        "Verifique os dados informados."
+    )
+
+    if tipo == TipoEstudante.ESTUDANTE_EXTERNO:
+        recusada = cliente_autenticado.post(
+            URL, {**payload, "cpf": cpf_igual}, format="json"
+        )
+        assert recusada.status_code == status.HTTP_400_BAD_REQUEST
+        assert recusada.data["detalhe"] == mensagem
+
+    cpf_distinto = "52998224725"
+    criada = cliente_autenticado.post(
+        URL, {**payload, "cpf": cpf_distinto}, format="json"
+    )
+    assert criada.status_code == status.HTTP_201_CREATED
+    assert criada.data["status"] == StatusInscricao.COMPLETA
+
+    url = f"{URL}{criada.data['uuid']}/"
+    atualizada = cliente_autenticado.patch(
+        url, {"cpf": cpf_igual}, format="json"
+    )
+    cpf_salvo = Inscricao.objects.get(uuid=criada.data["uuid"]).cpf
+    if tipo == TipoEstudante.ESTUDANTE_EXTERNO:
+        assert atualizada.status_code == status.HTTP_400_BAD_REQUEST
+        assert atualizada.data["detalhe"] == mensagem
+        assert cpf_salvo == cpf_distinto
+    else:
+        assert atualizada.status_code == status.HTTP_200_OK
+        assert cpf_salvo == cpf_igual
+
+
 def test_cria_rascunho_atualiza_e_remove(
     cliente_autenticado,
     polo_factory,
