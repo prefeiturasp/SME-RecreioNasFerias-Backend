@@ -88,6 +88,24 @@ class Inscricao(ModeloAtualizavel):
         default="",
         verbose_name="Nome social do responsável",
     )
+    responsavel_legal_realiza_inscricao = models.BooleanField(
+        null=True,
+        blank=True,
+        default=None,
+        verbose_name="O responsável legal realiza a inscrição?",
+    )
+    responsavel_pela_inscricao_nome = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        verbose_name="Nome do responsável pela inscrição",
+    )
+    responsavel_pela_inscricao_cpf = models.CharField(
+        max_length=14,
+        blank=True,
+        default="",
+        verbose_name="CPF do responsável pela inscrição",
+    )
     cep = models.CharField(
         max_length=9, blank=True, default="", verbose_name="CEP"
     )

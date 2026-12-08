@@ -153,7 +153,9 @@ def test_serializer_detalhe_devolve_idade_nula_sem_nascimento(
     """Sem data de nascimento, a idade por extenso é nula."""
     inscricao = inscricao_factory(data_nascimento=None)
 
-    assert InscricaoDetalheSerializer(inscricao).data["idade_detalhada"] is None
+    assert (
+        InscricaoDetalheSerializer(inscricao).data["idade_detalhada"] is None
+    )
 
 
 def test_serializer_participante_expoe_idade() -> None:
@@ -309,6 +311,84 @@ def test_serializer_listagem_expoe_cpf_responsavel_e_participante_anonimizado(
     assert dados["cpf_participante_anonimizado"] == esperado
     assert dados["cpf"] == inscricao.cpf
     assert "cpf_participante" not in dados
+
+
+def test_serializer_aceita_pergunta_nula_e_textos_vazios(
+    inscricao_factory,
+) -> None:
+    """A pergunta aceita nulo. Nome e CPF aceitam texto vazio."""
+    inscricao = inscricao_factory()
+    serializer = InscricaoCadastroSerializer(
+        inscricao,
+        data={
+            "responsavel_legal_realiza_inscricao": None,
+            "responsavel_pela_inscricao_nome": "",
+            "responsavel_pela_inscricao_cpf": "",
+        },
+        partial=True,
+    )
+
+    assert serializer.is_valid(), serializer.errors
+    assert (
+        serializer.validated_data["responsavel_legal_realiza_inscricao"]
+        is None
+    )
+    assert serializer.validated_data["responsavel_pela_inscricao_nome"] == ""
+    assert serializer.validated_data["responsavel_pela_inscricao_cpf"] == ""
+
+
+def test_serializer_omite_responsavel_pela_inscricao(
+    inscricao_factory,
+) -> None:
+    """Os três campos podem ficar de fora do payload."""
+    inscricao = inscricao_factory()
+    serializer = InscricaoCadastroSerializer(inscricao, data={}, partial=True)
+
+    assert serializer.is_valid(), serializer.errors
+    assert "responsavel_legal_realiza_inscricao" not in (
+        serializer.validated_data
+    )
+    assert "responsavel_pela_inscricao_nome" not in serializer.validated_data
+    assert "responsavel_pela_inscricao_cpf" not in serializer.validated_data
+
+
+def test_serializer_detalhe_expoe_responsavel_pela_inscricao(
+    inscricao_factory,
+) -> None:
+    """Cadastro e detalhe devolvem a pergunta e a identificação extra."""
+    inscricao = inscricao_factory(
+        responsavel_legal_realiza_inscricao=False,
+        responsavel_pela_inscricao_nome="Tia Ana",
+        responsavel_pela_inscricao_cpf="12345678909",
+    )
+
+    cadastro = InscricaoCadastroSerializer(inscricao).data
+    detalhe = InscricaoDetalheSerializer(inscricao).data
+
+    for dados in (cadastro, detalhe):
+        assert dados["responsavel_legal_realiza_inscricao"] is False
+        assert dados["responsavel_pela_inscricao_nome"] == "Tia Ana"
+        assert dados["responsavel_pela_inscricao_cpf"] == "12345678909"
+
+
+def test_serializer_listagem_nao_expoe_responsavel_pela_inscricao(
+    inscricao_factory: type[InscricaoFactory],
+) -> None:
+    """A listagem não leva a pergunta nem a identificação extra."""
+    dados = InscricaoListagemSerializer(inscricao_factory.build()).data
+
+    assert "responsavel_legal_realiza_inscricao" not in dados
+    assert "responsavel_pela_inscricao_nome" not in dados
+    assert "responsavel_pela_inscricao_cpf" not in dados
+
+
+def test_consulta_rede_nao_expoe_responsavel_pela_inscricao() -> None:
+    """EOL e CPF compartilham um contrato sem quem realiza a inscrição."""
+    dados = ParticipanteRedeSerializer(_participante_rede()).data
+
+    assert "responsavel_legal_realiza_inscricao" not in dados
+    assert "responsavel_pela_inscricao_nome" not in dados
+    assert "responsavel_pela_inscricao_cpf" not in dados
 
 
 def test_serializer_polo_elegivel_eh_somente_leitura(

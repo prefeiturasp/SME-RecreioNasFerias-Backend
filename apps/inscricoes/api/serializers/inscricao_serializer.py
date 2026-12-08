@@ -58,6 +58,9 @@ class InscricaoCadastroSerializer(serializers.ModelSerializer):
     autoriza_uso_piscina = serializers.BooleanField(
         allow_null=True, required=False
     )
+    responsavel_legal_realiza_inscricao = serializers.BooleanField(
+        allow_null=True, required=False
+    )
 
     class Meta:
         """Configuração do contrato do formulário de inscrições."""
@@ -80,6 +83,9 @@ class InscricaoCadastroSerializer(serializers.ModelSerializer):
             "idade",
             "responsavel_nome",
             "responsavel_nome_social",
+            "responsavel_legal_realiza_inscricao",
+            "responsavel_pela_inscricao_nome",
+            "responsavel_pela_inscricao_cpf",
             "cep",
             "tipo_logradouro",
             "logradouro",
