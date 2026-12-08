@@ -27,6 +27,7 @@ from apps.inscricoes.exceptions import InscricaoExistenteError
 from apps.inscricoes.models import Inscricao
 from apps.inscricoes.services.inscricao_service import InscricaoService
 from apps.inscricoes.validators import (
+    MENSAGEM_ACEITE_LGPD_OBRIGATORIO,
     MENSAGEM_CPF_NAO_ENCONTRADO,
     MENSAGEM_CPF_RESPONSAVEL_INSCRICAO,
     MENSAGEM_EOL_NAO_ENCONTRADO,
@@ -74,6 +75,7 @@ def _payload(
         "pode_ir_embora_sozinho": False,
         "responsavel_retirada": "Responsável da API",
         "autoriza_uso_piscina": False,
+        "aceitou_termo_lgpd": True,
     }
 
 
@@ -111,6 +113,30 @@ def test_cria_e_recupera_inscricao_com_detalhes(
     assert recuperado.data["edicao"] == {
         "uuid": str(edicao.uuid),
         "nome": edicao.nome,
+    }
+
+
+def test_api_rejeita_cadastro_sem_aceite_lgpd(
+    cliente_autenticado,
+    edicao_factory,
+) -> None:
+    """O aceite é obrigatório mesmo que os dados deixem a inscrição rascunho."""
+    edicao_factory(
+        inscricoes_inicio=date.today(),
+        inscricoes_fim=date.today(),
+    )
+    resposta = cliente_autenticado.post(
+        URL,
+        {
+            "tipo_estudante": TipoEstudante.ESTUDANTE_EXTERNO,
+            "grupo": GrupoInscricao.ONZE_A_14_ANOS,
+        },
+        format="json",
+    )
+
+    assert resposta.status_code == status.HTTP_400_BAD_REQUEST
+    assert resposta.data == {
+        "detalhe": MENSAGEM_ACEITE_LGPD_OBRIGATORIO,
     }
 
 
@@ -563,6 +589,7 @@ def test_cria_rascunho_atualiza_e_remove(
             "tipo_estudante": TipoEstudante.ESTUDANTE_EXTERNO,
             "grupo": GrupoInscricao.ONZE_A_14_ANOS,
             "edicao": str(edicao.uuid),
+            "aceitou_termo_lgpd": True,
         },
         format="json",
     )

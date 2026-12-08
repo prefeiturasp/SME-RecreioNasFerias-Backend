@@ -125,3 +125,4 @@ class InscricaoFactory(factory.django.DjangoModelFactory):
     email = factory.Sequence(lambda n: f"responsavel{n}@teste.example")
     dre_codigo_eol = ""
     dre_nome = ""
+    aceitou_termo_lgpd = True

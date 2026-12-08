@@ -300,6 +300,15 @@ class Inscricao(ModeloAtualizavel):
         verbose_name="Autoriza uso da piscina?",
     )
 
+    ## Termo de aceite LGPD
+
+    aceitou_termo_lgpd = models.BooleanField(
+        null=True,
+        blank=True,
+        default=False,
+        verbose_name="Aceitou o termo de consentimento LGPD?",
+    )
+
     class Meta:
         """Metadados da inscrição."""
 
