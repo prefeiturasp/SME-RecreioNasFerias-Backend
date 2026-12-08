@@ -1,3 +1,4 @@
+const { expectSeguro: expect, validarSeguro } = require('../utils/assertions.cjs')
 const { Given, When, Then, Before, After } = require('@badeball/cypress-cucumber-preprocessor')
 const { autenticarNaApi } = require('./autenticacao.cjs')
 const campos = require('../../fixtures/polos_campos.json')
@@ -9,7 +10,7 @@ const request = (method, path = '', options = {}, token = estado.token) => cy.re
 	method, url: `${Cypress.env('api_base_url').replace(/\/$/, '')}/api/v1/polos/${path}`,
 	failOnStatusCode: false, log: false, ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}), ...options,
 })
-const status = (res, esperado) => expect(res.status, JSON.stringify(res.body)).to.eq(esperado)
+const status = (res, esperado) => expect(res.status, `HTTP esperado: ${esperado}`).to.eq(esperado)
 const contrato = (body, nome) => expect(body).to.include.all.keys(campos[nome])
 const registrar = (res) => {
 	if (res.status === 201 && res.body.uuid) estado.criados.push(res.body.uuid)
@@ -98,7 +99,7 @@ When('valido a regra de polos {string} por POST PUT e PATCH', (regra) => {
 })
 Then('as operacoes de polos devem retornar 400 e preservar os dados', () => {
 	estado.respostas.forEach(({ method, res }) => {
-		expect(res.status, `${method}: ${JSON.stringify(res.body)}`).to.eq(400)
+		expect(res.status, `${method}: status HTTP`).to.eq(400)
 		expect(res.body).not.to.be.empty
 	})
 	return cy.wrap(estado.polos, { log: false }).each((polo) => request('GET', `${polo.uuid}/`).then((res) => {
@@ -135,7 +136,7 @@ Then('as paginas devem conter os dois polos sem repeticao', () => {
 	expect(estado.respostas).to.have.members(estado.polos.map((polo) => polo.uuid))
 })
 When('busco um polo sem correspondencia', () => request('GET', '', { qs: { busca: `${estado.marca}-inexistente`, desabilita_paginacao: true } }).as('polosValidacaoResponse'))
-Then('a busca de polos deve retornar lista vazia', () => cy.get('@polosValidacaoResponse', { log: false }).its('body').should('deep.eq', []))
+Then('a busca de polos deve retornar lista vazia', () => cy.get('@polosValidacaoResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'deep.eq', [])))
 
 When('verifico a persistencia da criacao e das atualizacoes do polo', () => request('GET', `${estado.polos[0].uuid}/`).then((res) => {
 	status(res, 200)
@@ -159,11 +160,11 @@ Then('o PATCH do polo deve preservar os campos omitidos', () => request('GET', `
 }))
 When('excluo o polo exclusivo de validacao', () => request('DELETE', `${estado.polos[0].uuid}/`).as('polosValidacaoResponse'))
 Then('o polo excluido deve retornar 404', () => {
-	cy.get('@polosValidacaoResponse', { log: false }).its('body').should('be.empty')
+	cy.get('@polosValidacaoResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.empty'))
 	return request('GET', `${estado.polos[0].uuid}/`).then((res) => status(res, 404))
 })
 When('consulto dados da unidade sem codigo EOL', () => request('GET', 'dados-da-unidade/').as('polosValidacaoResponse'))
-Then('os dados da unidade sem codigo devem estar vazios', () => cy.get('@polosValidacaoResponse', { log: false }).its('body').then((body) => {
+Then('os dados da unidade sem codigo devem estar vazios', () => cy.get('@polosValidacaoResponse', { log: false }).its('body', { log: false }).then((body) => {
 	contrato(body, 'DadosUnidade')
 	Object.entries(body).forEach(([campo, valor]) => expect(valor, campo).to.eq(''))
 }))
