@@ -101,6 +101,38 @@ def test_service_atualiza_e_ignora_campos_protegidos(
     assert atualizada.ativo is True
 
 
+def test_service_snapshot_usa_cpf_do_responsavel_quando_nao_ha_outros_ids(
+    inscricao_factory,
+) -> None:
+    """O snapshot identifica o responsável se EOL e CPF do aluno estiverem vazios."""
+    inscricao = inscricao_factory.build(
+        codigo_eol=" ",
+        cpf_participante=" ",
+        cpf=" 12345678901 ",
+        nome_participante="Participante sem outro identificador",
+    )
+
+    snapshot = InscricaoService()._extrair_snapshot_participante(inscricao)
+
+    assert snapshot["inscricao_uuid"] == str(inscricao.uuid)
+    assert snapshot["participante_nome"] == inscricao.nome_participante
+    assert snapshot["participante_identificador"] == "12345678901"
+    assert snapshot["participante_identificador_tipo"] == "CPF_RESPONSAVEL"
+
+
+@pytest.mark.parametrize("codigo_eol", [None, "", "   "])
+def test_service_existe_inscricao_por_codigo_eol_rejeita_valor_vazio(
+    codigo_eol: str | None,
+) -> None:
+    """A consulta direta valida EOL vazio antes de consultar inscrições."""
+    with pytest.raises(ValidationError) as contexto:
+        InscricaoService().existe_inscricao_por_codigo_eol(codigo_eol)
+
+    assert contexto.value.message_dict == {
+        "codigo_eol": ["Informe um código EOL válido."]
+    }
+
+
 def test_service_cancela_e_reativa_recalculando_status(
     inscricao_completa_factory,
 ) -> None:

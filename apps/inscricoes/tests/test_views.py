@@ -625,6 +625,28 @@ def test_cancela_e_reativa_inscricao(
     assert reativada.data["status"] == StatusInscricao.COMPLETA
 
 
+def test_historico_da_inscricao_retorna_resposta_paginada(
+    cliente_autenticado: APIClient,
+    inscricao_factory: Callable[..., Inscricao],
+) -> None:
+    """GET histórico usa o serviço, serializa os registros e pagina a resposta."""
+    inscricao = inscricao_factory(nome_participante="Participante do histórico")
+
+    response = cliente_autenticado.get(
+        f"{URL}{inscricao.uuid}/historico/",
+        {"page_size": 1},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["count"] == 1
+    assert len(response.data["results"]) == 1
+    registro = response.data["results"][0]
+    assert registro["tipo_operacao"] == "INCLUSAO"
+    assert registro["inscricao_uuid"] == str(inscricao.uuid)
+    assert registro["participante_nome"] == "Participante do histórico"
+    assert "alteracoes" in registro
+
+
 def test_lista_polos_elegiveis_com_e_sem_paginacao(
     cliente_autenticado,
     inscricao_completa_factory,
