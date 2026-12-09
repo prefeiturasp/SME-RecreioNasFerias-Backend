@@ -71,6 +71,7 @@ def test_service_cria_inscricao_com_status_rascunho(inscricao_factory, edicao_fa
     inscricao = InscricaoService().criar(
         tipo_estudante=TipoEstudante.ESTUDANTE_EXTERNO,
         grupo=GrupoInscricao.ONZE_A_14_ANOS,
+        aceitou_termo_lgpd=True,
         edicao=edicao_factory(inscricoes_inicio=date.today(), inscricoes_fim=date.today()),
     )
 

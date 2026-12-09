@@ -8,7 +8,9 @@ from apps.edicoes.api.serializers.edicao_serializer import (
 )
 from apps.inscricoes.constants import Deficiencias, ProblemasSaude
 from apps.inscricoes.models import Inscricao
-from apps.inscricoes.validators import calcular_idade_em_anos_meses_dias
+from apps.inscricoes.validators import (
+    calcular_idade_em_anos_meses_dias,
+)
 from apps.polos.api.serializers.polo_serializer import PoloResumoSerializer
 from apps.polos.models import Polo
 
@@ -124,6 +126,7 @@ class InscricaoCadastroSerializer(serializers.ModelSerializer):
             "pode_ir_embora_sozinho",
             "responsavel_retirada",
             "autoriza_uso_piscina",
+            "aceitou_termo_lgpd",
         )
         read_only_fields = (
             "uuid",
