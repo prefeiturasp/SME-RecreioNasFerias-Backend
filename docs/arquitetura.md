@@ -72,6 +72,7 @@ Nesta etapa ele concentra:
 - usuário local e vínculo ao cargo permitido autorizado
 - grupos e permissões RBAC compartilhados pelos domínios
 - auditoria simples de login
+- infraestrutura compartilhada para histórico de alterações dos modelos
 - healthcheck e contratos HTTP de autenticação
 - tradução centralizada de exceções REST para respostas mais consistentes
 
@@ -91,6 +92,12 @@ login institucional. O catálogo dos perfis está disponível em
 `GET /api/v1/perfis/`; a resposta de `GET /api/v1/auth/me/` também informa os
 grupos e as permissões efetivas do usuário. Veja
 `docs/dominios/permissionamento/index.rst` para a matriz e as regras.
+
+O histórico de alterações usa `django-auditlog` para registrar mudanças e
+serviços de `apps/core` para enriquecer e formatar os registros. Atualmente,
+somente o domínio de Inscrições registra esse histórico e expõe sua consulta;
+o aprofundamento do fluxo, do contrato e das permissões está em
+`docs/dominios/inscricoes/index.rst`.
 
 ## Apps de domínio
 
