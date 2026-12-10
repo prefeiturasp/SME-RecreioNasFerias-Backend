@@ -1,8 +1,23 @@
+"""Configuração dos modelos de identidade no Django Admin."""
+
 from django.contrib import admin
-from .models import Usuario, CargoPermitido, LogLogin
+
+from apps.core.models import CargoPermitido, LogLogin, Usuario
+
+
+@admin.register(CargoPermitido)
+class CargoPermitidoAdmin(admin.ModelAdmin):
+    """Apresenta e filtra cargos no painel administrativo."""
+
+    list_display = (
+        "codigo_cargo",
+        "descricao_cargo",
+        "eh_cargo_permitido_para_login",
+    )
+    list_filter = ("eh_cargo_permitido_para_login",)
+    search_fields = ("descricao_cargo",)
+
 
 admin.site.register(Usuario)
-
-admin.site.register(CargoPermitido)
 
 admin.site.register(LogLogin)
