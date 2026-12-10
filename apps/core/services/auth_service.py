@@ -13,6 +13,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.core.models import CargoPermitido
+from apps.core.permission_catalog import PERFIS
 from apps.integracoes.coresso.adapter import CoressoAdapter
 from apps.integracoes.coresso.port import (
     CargoCoresso,
@@ -45,11 +46,13 @@ class AuthService:
         self.coresso = coresso or CoressoAdapter()
 
     def login(self, login: str, senha: str) -> AuthenticatedSessionData:
-        """Autentica no CoreSSO, valida cargos e sincroniza o usuário local."""
+        """Autentica no CoreSSO e libera por cargo ou por perfil."""
         identidade = self.coresso.autenticar(login, senha)
         cargo_permitido = self._obter_cargo_autorizado(
             identidade.cargos_efetivos
         )
+        if cargo_permitido is None:
+            cargo_permitido = self._cargo_de_usuario_com_perfil(identidade)
 
         if cargo_permitido is None:
             raise CargoNaoAutorizadoError(
@@ -82,13 +85,14 @@ class AuthService:
     def _obter_cargo_autorizado(
         cargos: Iterable[CargoCoresso],
     ) -> CargoPermitido | None:
-        """Seleciona o cargo autorizado que deve vincular o usuário local."""
+        """Seleciona o primeiro cargo efetivo com permissão de login."""
         codigos_cargo = AuthService._extrair_codigos_cargo(cargos)
         if not codigos_cargo:
             return None
 
         cargos_autorizados = CargoPermitido.objects.filter(
             codigo_cargo__in=codigos_cargo,
+            eh_cargo_permitido_para_login=True,
         )
         cargos_por_codigo = {
             cargo.codigo_cargo: cargo for cargo in cargos_autorizados
@@ -100,6 +104,25 @@ class AuthService:
                 return cargo_permitido
 
         return None
+
+    @staticmethod
+    def _cargo_de_usuario_com_perfil(
+        identidade: CoressoIdentity,
+    ) -> CargoPermitido | None:
+        """Devolve o cargo local de quem já tem perfil do catálogo."""
+        usuario_model = get_user_model()
+        usuario = (
+            usuario_model.objects.select_related("cargo_permitido")
+            .filter(Q(rf=identidade.rf) | Q(username=identidade.rf))
+            .first()
+        )
+        if usuario is None or usuario.cargo_permitido is None:
+            return None
+
+        codigos_perfis = {str(perfil["codigo"]) for perfil in PERFIS}
+        if not usuario.groups.filter(name__in=codigos_perfis).exists():
+            return None
+        return usuario.cargo_permitido
 
     def _persistir_usuario(
         self,
