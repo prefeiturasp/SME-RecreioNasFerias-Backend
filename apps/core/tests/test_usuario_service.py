@@ -313,6 +313,9 @@ def test_criar_grava_dados_da_eol_e_o_perfil() -> None:
     assert usuario.cpf == "12345678901"
     assert usuario.unidade_lotacao == "COCEU"
     assert usuario.cargo_permitido == cargo
+    cargo.refresh_from_db()
+    assert cargo.descricao_cargo == "ASSISTENTE TECNICO DE EDUCACAO I"
+    assert cargo.eh_cargo_permitido_para_login is True
     assert usuario.is_active is True
     assert usuario.has_usable_password() is False
     assert list(usuario.groups.values_list("name", flat=True)) == [
@@ -320,10 +323,10 @@ def test_criar_grava_dados_da_eol_e_o_perfil() -> None:
     ]
 
 
-def test_criar_nao_cria_cargo_fora_da_whitelist() -> None:
-    """Deixa o cargo nulo quando o código não está na whitelist."""
+def test_criar_grava_cargo_novo_sem_permissao_de_login() -> None:
+    """Cria o cargo ausente sem permissão de login e vincula o servidor."""
     Group.objects.get_or_create(name="GESTOR_DICEU")
-    cargo = CargoServidorEol(
+    cargo_eol = CargoServidorEol(
         codigo_cargo=999999,
         descricao_cargo="CARGO FORA DA LISTA",
         codigo_unidade="121000",
@@ -331,11 +334,14 @@ def test_criar_nao_cria_cargo_fora_da_whitelist() -> None:
         codigo_dre="121000",
         contrato_externo=False,
     )
-    eol = _EolFalso(servidor=_servidor_eol(cargos=(cargo,)))
+    eol = _EolFalso(servidor=_servidor_eol(cargos=(cargo_eol,)))
 
     usuario = _service(eol).criar(rf="7070707", tipo_perfil="GESTOR_DICEU")
 
-    assert usuario.cargo_permitido is None
+    cargo = CargoPermitido.objects.get(codigo_cargo=999999)
+    assert usuario.cargo_permitido == cargo
+    assert cargo.descricao_cargo == "CARGO FORA DA LISTA"
+    assert cargo.eh_cargo_permitido_para_login is False
     assert usuario.unidade_lotacao == "COCEU"
 
 
