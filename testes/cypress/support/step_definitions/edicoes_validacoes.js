@@ -1,3 +1,4 @@
+const { expectSeguro: expect, validarSeguro } = require('../utils/assertions.cjs')
 const { Given, When, Then, Before, After } = require('@badeball/cypress-cucumber-preprocessor')
 const { autenticarNaApi } = require('./autenticacao.cjs')
 
@@ -19,7 +20,7 @@ const requisitar = (method, uuid = '', body, token = estado.token) => cy.request
 	...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
 	...(body === undefined ? {} : { body }),
 })
-const status = (res, esperado) => expect(res.status, JSON.stringify(res.body)).to.eq(esperado)
+const status = (res, esperado) => expect(res.status, `HTTP esperado: ${esperado}`).to.eq(esperado)
 const autenticar = () => autenticarNaApi().then(({ body }) => { estado.token = body.token })
 const registrar = (res) => {
 	if (res.status === 201 && res.body.uuid) estado.criadas.push(res.body.uuid)
@@ -81,8 +82,8 @@ const violacao = (regra, base, outra) => {
 }
 
 When('envio edicoes com a violacao {string} por POST PUT e PATCH', (regra) => {
-	// A segunda edicao tem datas posteriores: sobrepor apenas as inscricoes da
-	// primeira nao viola a regra independente de inscricoes apos o fim da edicao.
+
+
 	const base = editar(estado.edicoes[1])
 	const outra = estado.edicoes[0]
 	return cy.wrap(['POST', 'PUT', 'PATCH'], { log: false }).each((metodo) => {
@@ -93,7 +94,7 @@ When('envio edicoes com a violacao {string} por POST PUT e PATCH', (regra) => {
 		} : base
 		let alteracoes = violacao(regra, candidato, outra)
 		if (regra === 'sobreposicao de edicoes') {
-			// Mantem inscricoes validas e isoladas do periodo da outra edicao.
+
 			alteracoes = { ...alteracoes, inscricoes_inicio: candidato.inscricoes_inicio, inscricoes_fim: candidato.inscricoes_fim,
 				data_inicio: outra.data_inicio, data_fim: candidato.data_fim }
 		}
@@ -105,7 +106,7 @@ When('envio edicoes com a violacao {string} por POST PUT e PATCH', (regra) => {
 })
 Then('as tres operacoes devem retornar 400 sem alterar as edicoes', () => {
 	for (const { metodo, response } of estado.respostas) {
-		expect(response.status, `${metodo}: ${JSON.stringify(response.body)}`).to.eq(400)
+		expect(response.status, `${metodo}: status HTTP`).to.eq(400)
 		expect(response.body, `${metodo}: mensagem de validacao`).not.to.be.empty
 	}
 	return cy.wrap(estado.edicoes, { log: false }).each((edicao) => requisitar('GET', edicao.uuid).then((res) => {
@@ -146,7 +147,7 @@ Then('os valores devem persistir e o PATCH deve preservar os demais campos', () 
 }))
 When('excluo a primeira edicao exclusiva de validacao', () => requisitar('DELETE', estado.edicoes[0].uuid).as('validacaoEdicoesResponse'))
 Then('consultar a edicao excluida deve retornar 404', () => {
-	cy.get('@validacaoEdicoesResponse', { log: false }).its('body').should('be.empty')
+	cy.get('@validacaoEdicoesResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.empty'))
 	return requisitar('GET', estado.edicoes[0].uuid).then((res) => status(res, 404))
 })
 

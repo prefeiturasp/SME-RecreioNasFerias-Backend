@@ -1,3 +1,4 @@
+const { expectSeguro: expect, validarSeguro } = require('../utils/assertions.cjs')
 const { When, Then } = require('@badeball/cypress-cucumber-preprocessor')
 
 const consultarHealthcheck = (method = 'GET', headers = {}) => {
@@ -18,11 +19,11 @@ When('eu consulto o healthcheck com token invalido', () => consultarHealthcheck(
 When('eu consulto o healthcheck usando {string}', (metodo) => consultarHealthcheck(metodo))
 
 Then('a API deve responder ao healthcheck com status 200', () => {
-	cy.get('@healthResponse', { log: false }).its('status').should('eq', 200)
+	cy.get('@healthResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200))
 })
 
 Then('a qualidade da aplicacao deve ser ok', () => {
-	cy.get('@healthResponse', { log: false }).its('body.status').should('eq', 'ok')
+	cy.get('@healthResponse', { log: false }).its('body.status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 'ok'))
 })
 
 const validarJson = (response) => {
@@ -38,7 +39,7 @@ Then('o healthcheck deve retornar o contrato JSON esperado', () => {
 })
 
 Then('o healthcheck nao deve retornar corpo', () => {
-	cy.get('@healthResponse', { log: false }).its('body').should('be.empty')
+	cy.get('@healthResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.empty'))
 })
 
 Then('o healthcheck deve permitir apenas GET HEAD e OPTIONS', () => {
@@ -51,7 +52,7 @@ Then('o healthcheck deve permitir apenas GET HEAD e OPTIONS', () => {
 
 Then('o healthcheck deve rejeitar o metodo com status 405', () => {
 	cy.get('@healthResponse', { log: false }).then((response) => {
-		expect(response.status, JSON.stringify(response.body)).to.eq(405)
+		expect(response.status, 'HTTP esperado: 405').to.eq(405)
 	})
 })
 
