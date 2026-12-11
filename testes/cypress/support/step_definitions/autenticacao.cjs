@@ -1,9 +1,11 @@
-const { expectSeguro: expect, validarSeguro } = require('../utils/assertions.cjs')
+const { resumirResposta } = require('../utils/resposta.cjs')
+const { ehObjeto, estaVazio } = require('../utils/contratos.cjs')
+const { expectSeguro: expect } = require('../utils/assertions.cjs')
 const { Given, When, Then } = require('@badeball/cypress-cucumber-preprocessor')
 
 
 const validarToken = (token) => {
-  expect(typeof token === 'string' && token.trim().length > 0, 'token de acesso foi informado').to.be.true
+  expect((typeof token === 'string' && token.trim().length > 0) === true, 'token de acesso foi informado').to.be.true
 }
 
 
@@ -11,7 +13,7 @@ const validarStatusLogin = (response, statusEsperado) => {
 	const diagnostico = response.status === 502
 		? 'POST /api/v1/auth/login/ retornou HTTP 502. Verifique os logs do backend e do gateway e a integracao com o Coresso.'
 		: `POST /api/v1/auth/login/: esperado HTTP ${statusEsperado}, recebido HTTP ${response.status}`
-	expect(response.status, diagnostico).to.eq(statusEsperado)
+	expect(response.status === statusEsperado, diagnostico).to.be.true
 	return response
 }
 
@@ -32,7 +34,7 @@ const autenticarNaApi = () => {
 			senha,
 		},
 		failOnStatusCode: false, log: false,
-	}).then((response) => {
+	}).then(resumirResposta).then((response) => {
 		validarStatusLogin(response, 200)
 		validarToken(response.body.token)
 		return response
@@ -44,7 +46,7 @@ When('eu envio as credenciais para o login institucional', () => {
 })
 
 Then('a API deve responder com status 200', () => {
-	cy.get('@loginResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200))
+	cy.get('@loginResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 200, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Then('a resposta deve conter um token JWT', () => {
@@ -62,7 +64,7 @@ When('eu envio credenciais invalidas para o login institucional', () => {
 			senha: 'senha-invalida',
 		},
 		failOnStatusCode: false, log: false,
-	}).as('loginErrorResponse')
+	}).then(resumirResposta).as('loginErrorResponse')
 })
 
 When('eu envio um payload invalido para o login institucional', () => {
@@ -73,7 +75,7 @@ When('eu envio um payload invalido para o login institucional', () => {
 		url: `${apiBaseUrl}/api/v1/auth/login/`,
 		body: {},
 		failOnStatusCode: false, log: false,
-	}).as('loginErrorResponse')
+	}).then(resumirResposta).as('loginErrorResponse')
 })
 
 Then('a API deve responder ao login com status 401', () => {
@@ -99,12 +101,12 @@ When('eu envio a requisicao de logout institucional', () => {
 				Authorization: `Bearer ${token}`,
 			},
 			failOnStatusCode: false, log: false,
-		}).as('logoutResponse')
+		}).then(resumirResposta).as('logoutResponse')
 	})
 })
 
 Then('a API deve responder ao logout com status 204', () => {
-	cy.get('@logoutResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
+	cy.get('@logoutResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 204, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 When('eu envio a requisicao de logout sem token', () => {
@@ -114,7 +116,7 @@ When('eu envio a requisicao de logout sem token', () => {
 		method: 'POST',
 		url: `${apiBaseUrl}/api/v1/auth/logout/`,
 		failOnStatusCode: false, log: false,
-	}).as('logoutErrorResponse')
+	}).then(resumirResposta).as('logoutErrorResponse')
 })
 
 When('eu envio a requisicao de logout com token invalido', () => {
@@ -125,15 +127,15 @@ When('eu envio a requisicao de logout com token invalido', () => {
 		url: `${apiBaseUrl}/api/v1/auth/logout/`,
 		headers: { Authorization: 'Bearer token-invalido' },
 		failOnStatusCode: false, log: false,
-	}).as('logoutErrorResponse')
+	}).then(resumirResposta).as('logoutErrorResponse')
 })
 
 Then('a API deve responder ao logout sem token com status 204', () => {
-	cy.get('@logoutErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
+	cy.get('@logoutErrorResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 204, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Then('a API deve responder ao logout com token invalido com status 204', () => {
-	cy.get('@logoutErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
+	cy.get('@logoutErrorResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 204, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Given('que o login institucional foi realizado para renovar o token', () => {
@@ -155,11 +157,11 @@ When('eu envio a requisicao de renovacao do token', () => {
 		method: 'POST',
 		url: `${configuredApiBaseUrl.replace(/\/$/, '')}/api/v1/auth/token/refresh/`,
 		failOnStatusCode: false, log: false,
-	}).as('refreshResponse')
+	}).then(resumirResposta).as('refreshResponse')
 })
 
 Then('a API deve responder a renovacao com status 200', () => {
-	cy.get('@refreshResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200))
+	cy.get('@refreshResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 200, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Then('a resposta da renovacao deve conter um novo token', () => {
@@ -167,7 +169,7 @@ Then('a resposta da renovacao deve conter um novo token', () => {
 })
 
 Then('a API deve responder a renovacao sem refresh token com status 400', () => {
-	cy.get('@refreshResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 400))
+	cy.get('@refreshResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 400, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Given('que o login institucional foi realizado para verificar o token', () => {
@@ -183,7 +185,7 @@ When('eu envio o token para verificacao', () => {
 			url: `${apiBaseUrl}/api/v1/auth/token/verify/`,
 			body: { token },
 			failOnStatusCode: false, log: false,
-		}).as('verifyResponse')
+		}).then(resumirResposta).as('verifyResponse')
 	})
 })
 
@@ -195,15 +197,15 @@ When('eu envio um token invalido para verificacao', () => {
 		url: `${apiBaseUrl}/api/v1/auth/token/verify/`,
 		body: { token: 'token-invalido' },
 		failOnStatusCode: false, log: false,
-	}).as('verifyResponse')
+	}).then(resumirResposta).as('verifyResponse')
 })
 
 Then('a API deve responder a verificacao com status 200', () => {
-	cy.get('@verifyResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200))
+	cy.get('@verifyResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 200, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Then('a API deve responder a verificacao com status 401', () => {
-	cy.get('@verifyResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 401))
+	cy.get('@verifyResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 401, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Given('que o login institucional foi realizado', () => {
@@ -221,16 +223,16 @@ When('eu consulto meu perfil autenticado', () => {
 				Authorization: `Bearer ${token}`,
 			},
 			failOnStatusCode: false, log: false,
-		}).as('meResponse')
+		}).then(({ status, body }) => ({ status, perfilInformado: ehObjeto(body) && !estaVazio(body) })).as('meResponse')
 	})
 })
 
 Then('a API deve responder ao perfil com status 200', () => {
-	cy.get('@meResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200))
+	cy.get('@meResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 200, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Then('a resposta do perfil deve conter os dados do usuario', () => {
-	cy.get('@meResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.an', 'object')).should((valor) => validarSeguro(valor, 'not.be.empty'))
+	cy.get('@meResponse', { log: false }).should(({ perfilInformado }) => expect(perfilInformado, 'Perfil deve ser um objeto nao vazio').to.be.true)
 })
 
 When('eu consulto meu perfil sem token', () => {
@@ -240,7 +242,7 @@ When('eu consulto meu perfil sem token', () => {
 		method: 'GET',
 		url: `${apiBaseUrl}/api/v1/auth/me/`,
 		failOnStatusCode: false, log: false,
-	}).as('meErrorResponse')
+	}).then(resumirResposta).as('meErrorResponse')
 })
 
 When('eu consulto meu perfil com token invalido', () => {
@@ -251,11 +253,11 @@ When('eu consulto meu perfil com token invalido', () => {
 		url: `${apiBaseUrl}/api/v1/auth/me/`,
 		headers: { Authorization: 'Bearer token-invalido' },
 		failOnStatusCode: false, log: false,
-	}).as('meErrorResponse')
+	}).then(resumirResposta).as('meErrorResponse')
 })
 
 Then('a API deve responder ao perfil com status 401', () => {
-	cy.get('@meErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 401))
+	cy.get('@meErrorResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 401, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 exports.autenticarNaApi = autenticarNaApi
@@ -264,17 +266,17 @@ exports.validarToken = validarToken
 When('envio verificacao sem token no payload', () => cy.request({
   method: 'POST', url: Cypress.env('api_base_url').replace(/\/$/, '') + '/api/v1/auth/token/verify/',
   body: {}, failOnStatusCode: false, log: false,
-}).as('verifyResponse'))
-Then('a verificacao sem token deve retornar 400', () => cy.get('@verifyResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 400)))
+}).then(resumirResposta).as('verifyResponse'))
+Then('a verificacao sem token deve retornar 400', () => cy.get('@verifyResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 400, 'Contrato da API: igualdade esperada').to.be.true))
 When('envio um refresh token invalido', () => {
   cy.clearCookies()
-  return cy.request({ method: 'POST', url: Cypress.env('api_base_url').replace(/\/$/, '') + '/api/v1/auth/token/refresh/', body: { refresh: 'token-invalido' }, failOnStatusCode: false, log: false }).as('refreshResponse')
+  return cy.request({ method: 'POST', url: Cypress.env('api_base_url').replace(/\/$/, '') + '/api/v1/auth/token/refresh/', body: { refresh: 'token-invalido' }, failOnStatusCode: false, log: false }).then(resumirResposta).as('refreshResponse')
 })
-Then('o refresh invalido deve retornar 401', () => cy.get('@refreshResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 401)))
+Then('o refresh invalido deve retornar 401', () => cy.get('@refreshResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 401, 'Contrato da API: igualdade esperada').to.be.true))
 Then('o token renovado deve permitir consultar meu perfil', () => cy.get('@refreshResponse', { log: false }).then(({ body }) => {
   validarToken(body.token)
-  return cy.request({ url: Cypress.env('api_base_url').replace(/\/$/, '') + '/api/v1/auth/me/', headers: { Authorization: 'Bearer ' + body.token }, failOnStatusCode: false, log: false }).then((res) => {
-    expect(res.status).to.eq(200)
-    expect(res.body).to.be.an('object').and.not.be.empty
+  return cy.request({ url: Cypress.env('api_base_url').replace(/\/$/, '') + '/api/v1/auth/me/', headers: { Authorization: 'Bearer ' + body.token }, failOnStatusCode: false, log: false }).then(resumirResposta).then((res) => {
+    expect(res.status === 200, 'res.status: igualdade esperada').to.be.true
+    expect(ehObjeto(res.body) && !estaVazio(res.body), 'res.body: tipo object; nao vazio').to.be.true
   })
 }))

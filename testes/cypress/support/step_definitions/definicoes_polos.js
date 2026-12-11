@@ -1,4 +1,6 @@
-const { expectSeguro: expect, validarSeguro } = require('../utils/assertions.cjs')
+const { resumirResposta } = require('../utils/resposta.cjs')
+const { ehObjeto, possuiCampos, estaVazio, incluiValores, mesmosMembros } = require('../utils/contratos.cjs')
+const { expectSeguro: expect } = require('../utils/assertions.cjs')
 const { Given, When, Then, Before, After } = require('@badeball/cypress-cucumber-preprocessor')
 const { autenticarNaApi, validarToken } = require('./autenticacao.cjs')
 const campos = require('../../fixtures/definicoes_polos_campos.json')
@@ -19,15 +21,15 @@ const requisitar = (method, path, options = {}, autenticado = true) => cy.reques
 	failOnStatusCode: false, log: false,
 	...(autenticado ? { headers: { Authorization: `Bearer ${contexto.token}` } } : {}),
 	...options,
-})
+}).then(resumirResposta)
 
 const validarStatus = (response, status) => {
-	expect(response.status, `HTTP esperado: ${status}`).to.eq(status)
+	expect(response.status === status, `HTTP esperado: ${status}`).to.be.true
 }
 
 const validarCampos = (objeto, contrato) => {
-	expect(objeto).to.be.an('object')
-	expect(objeto).to.include.all.keys(campos[contrato])
+	expect(ehObjeto(objeto), 'objeto: tipo object').to.be.true
+	expect(possuiCampos(objeto, campos[contrato]), 'objeto: campos obrigatorios do contrato').to.be.true
 }
 
 const autenticar = () => autenticarNaApi().then(({ body }) => {
@@ -41,7 +43,7 @@ const registrar = (response, recurso) => {
 		contexto.limpeza.push(`/api/v1/${recurso}/${response.body.uuid}/`)
 	}
 	validarStatus(response, 201)
-	expect(response.body.uuid).to.be.a('string').and.not.be.empty
+	expect(typeof response.body.uuid === 'string' && !estaVazio(response.body.uuid), 'response.body.uuid: tipo string; nao vazio').to.be.true
 	return response.body
 }
 
@@ -54,13 +56,13 @@ After({ tags: '@definicoes_polos' }, () => {
 			const ausente = response.status === 400 && response.body?.detalhe === 'Definição de Polo não encontrada.'
 			if (![204, 404].includes(response.status) && !ausente) falhas.push(`${path}: HTTP ${response.status}`)
 		})
-	}).then(() => expect(falhas, 'Falhas na limpeza dos dados exclusivos').to.be.empty)
+	}).then(() => expect(estaVazio(falhas), 'Falhas na limpeza dos dados exclusivos').to.be.true)
 })
 
 const criarDados = () => autenticar().then(() => {
 	return requisitar('GET', '/api/v1/edicoes/').then((response) => {
 		validarStatus(response, 200)
-		expect(response.body).to.be.an('array')
+		expect(Array.isArray(response.body), 'response.body: tipo array').to.be.true
 		const maiorFim = response.body.reduce((maior, item) => [maior, item.data_fim, item.inscricoes_fim].sort().pop(), '2030-01-01')
 		const data = new Date(`${maiorFim}T00:00:00Z`)
 		const dia = (offset) => new Date(data.getTime() + offset * 86400000).toISOString().slice(0, 10)
@@ -108,7 +110,7 @@ Given('que existem duas definicoes de polos exclusivas para o teste', () => cria
   .then(() => requisitar('PATCH', detalhe(1), { body: { tipo: 'reserva' } }))
   .then((res) => {
     validarStatus(res, 200)
-    expect(res.body.tipo, 'Segundo vinculo preparado como reserva').to.eq('reserva')
+    expect(res.body.tipo === 'reserva', 'Segundo vinculo preparado como reserva').to.be.true
     contexto.definicoes[1].tipoPreparado = res.body.tipo
   }))
 
@@ -161,61 +163,73 @@ When('envio uma projecao negativa com {string}', (metodo) => responder(requisita
 
 Then('a resposta de definicoes de polos deve ter status {int}', (status) => cy.get('@definicoesResponse', { log: false }).then((res) => validarStatus(res, status)))
 Then('a listagem de definicoes deve respeitar o contrato paginado', () => cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).then((body) => {
-	expect(body).to.include.all.keys('count', 'results')
-	expect(body.count).to.be.a('number').and.at.least(0)
-	expect(body.results).to.be.an('array').and.have.length.at.most(2)
+	expect(possuiCampos(body, ['count', 'results']), 'body: campos obrigatorios do contrato').to.be.true
+	expect(typeof body.count === 'number' && body.count >= 0, 'body.count: tipo number; limite minimo').to.be.true
+	expect(Array.isArray(body.results) && body.results != null && body.results.length <= 2, 'body.results: tipo array; limite maximo').to.be.true
 	body.results.forEach((item) => validarCampos(item, 'PoloComDefinicao'))
 }))
 Then('a listagem deve conter apenas a definicao do teste', () => cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).then((body) => {
-	expect(body).to.be.an('array').and.have.length(1)
+	expect(Array.isArray(body) && body != null && body.length === 1, 'body: tipo array; quantidade esperada').to.be.true
 	validarCampos(body[0], 'PoloComDefinicao')
-	expect(body[0]).to.include({ polo_uuid: contexto.polos[0].uuid, edicao_uuid: contexto.edicoes[0].uuid, definicao_uuid: contexto.definicoes[0].uuid })
+	expect(
+	  incluiValores(body[0], { polo_uuid: contexto.polos[0].uuid, edicao_uuid: contexto.edicoes[0].uuid, definicao_uuid: contexto.definicoes[0].uuid }),
+	  'body[0]: campos esperados preservados'
+	).to.be.true
 }))
 Then('a definicao criada deve corresponder aos dados enviados', () => cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).then((body) => {
 	validarCampos(body, 'DefinicaoPolo')
-	expect(body).to.include(payload())
+	expect(incluiValores(body, payload()), 'body: campos esperados preservados').to.be.true
 }))
 Then('o detalhe deve identificar o polo e a edicao do teste', () => cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).then((body) => {
 	validarCampos(body, 'DefinicaoPoloDetalhamento')
-	expect(body.uuid).to.eq(contexto.definicoes[0].uuid)
-	expect(body.polo.uuid).to.eq(contexto.polos[0].uuid)
-	expect(body).to.include({ ponto_focal_nome: 'Contato de teste', ponto_focal_email: 'teste@example.com', ponto_focal_telefone: '11999999999' })
-	expect(body.edicao.uuid).to.eq(contexto.edicoes[0].uuid)
+	expect(body.uuid === contexto.definicoes[0].uuid, 'body.uuid: igualdade esperada').to.be.true
+	expect(body.polo.uuid === contexto.polos[0].uuid, 'body.polo.uuid: igualdade esperada').to.be.true
+	expect(
+	  incluiValores(body, { ponto_focal_nome: 'Contato de teste', ponto_focal_email: 'teste@example.com', ponto_focal_telefone: '11999999999' }),
+	  'body: campos esperados preservados'
+	).to.be.true
+	expect(body.edicao.uuid === contexto.edicoes[0].uuid, 'body.edicao.uuid: igualdade esperada').to.be.true
 }))
 Then('as alteracoes da definicao devem estar persistidas', () => {
-	cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'include', contexto.alteracoes))
+	cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).should((valor) => expect(incluiValores(valor, contexto.alteracoes), 'Contrato da API: campos esperados preservados').to.be.true)
 	return requisitar('GET', detalhe()).then((res) => {
 		validarStatus(res, 200)
-		expect(res.body).to.include(contexto.alteracoes)
+		expect(incluiValores(res.body, contexto.alteracoes), 'res.body: campos esperados preservados').to.be.true
 	})
 })
 Then('a definicao excluida nao deve ser encontrada', () => {
-	cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.empty'))
+	cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).should((valor) => expect(estaVazio(valor), 'Contrato da API: vazio').to.be.true)
 	return requisitar('GET', detalhe()).then((res) => {
 		validarStatus(res, 400)
-		expect(res.body).to.deep.eq({ detalhe: 'Definição de Polo não encontrada.' })
+		expect(Cypress._.isEqual(res.body, { detalhe: 'Definição de Polo não encontrada.' }), 'res.body: igualdade esperada').to.be.true
 	})
 })
 Then('o historico deve conter a participacao criada', () => cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).then((body) => {
-	expect(body.results).to.be.an('array').and.have.length(1)
+	expect(Array.isArray(body.results) && body.results != null && body.results.length === 1, 'body.results: tipo array; quantidade esperada').to.be.true
 	validarCampos(body.results[0], 'DefinicaoPoloHistorico')
-	expect(body.results[0].uuid).to.eq(contexto.definicoes[0].uuid)
-	expect(body.results[0].edicao.uuid).to.eq(contexto.edicoes[0].uuid)
+	expect(body.results[0].uuid === contexto.definicoes[0].uuid, 'body.results[0].uuid: igualdade esperada').to.be.true
+	expect(body.results[0].edicao.uuid === contexto.edicoes[0].uuid, 'body.results[0].edicao.uuid: igualdade esperada').to.be.true
 }))
 
 const verificarVinculos = (edicao, tipo) => cy.wrap(contexto.definicoes, { log: false }).each((item) => {
 	return requisitar('GET', `${raiz}${item.uuid}/`).then((res) => {
 		validarStatus(res, 200)
-		expect(res.body.polo.uuid).to.eq(item.polo)
-		expect(res.body.edicao.uuid).to.eq(edicao)
-		if (tipo) expect(res.body.tipo).to.eq(tipo)
+		expect(res.body.polo.uuid === item.polo, 'res.body.polo.uuid: igualdade esperada').to.be.true
+		expect(res.body.edicao.uuid === edicao, 'res.body.edicao.uuid: igualdade esperada').to.be.true
+		if (tipo) expect(res.body.tipo === tipo, 'res.body.tipo: igualdade esperada').to.be.true
 	})
 })
 Then('os dois vinculos em massa devem estar persistidos', () => {
 	cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).then((body) => {
-		expect(body.criadas).to.be.an('array').and.have.length(2)
-		expect(body.ignorados).to.deep.eq([])
-		expect(body.criadas.map((item) => item.polo)).to.have.members(contexto.polos.map((polo) => polo.uuid))
+		expect(Array.isArray(body.criadas) && body.criadas != null && body.criadas.length === 2, 'body.criadas: tipo array; quantidade esperada').to.be.true
+		expect(Cypress._.isEqual(body.ignorados, []), 'body.ignorados: igualdade esperada').to.be.true
+		expect(
+		  mesmosMembros(
+		    body.criadas.map((item) => item.polo),
+		    contexto.polos.map((polo) => polo.uuid)
+		  ),
+		  'resposta: mesmos elementos esperados'
+		).to.be.true
 		body.criadas.forEach((item) => validarCampos(item, 'DefinicaoPolo'))
 	})
 	return verificarVinculos(contexto.edicoes[0].uuid)
@@ -223,22 +237,28 @@ Then('os dois vinculos em massa devem estar persistidos', () => {
 Then('as duas definicoes devem pertencer a edicao de destino', () => verificarVinculos(contexto.edicoes[1].uuid))
 Then('os dois polos devem ter o tipo atualizado na edicao', () => {
 	cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).then((body) => {
-		expect(body.alterados).to.be.an('array').and.have.length(2)
-		expect(body.ignorados).to.deep.eq([])
-		expect(body.alterados.map((item) => item.polo_uuid)).to.have.members(contexto.polos.map((polo) => polo.uuid))
+		expect(Array.isArray(body.alterados) && body.alterados != null && body.alterados.length === 2, 'body.alterados: tipo array; quantidade esperada').to.be.true
+		expect(Cypress._.isEqual(body.ignorados, []), 'body.ignorados: igualdade esperada').to.be.true
+		expect(
+		  mesmosMembros(
+		    body.alterados.map((item) => item.polo_uuid),
+		    contexto.polos.map((polo) => polo.uuid)
+		  ),
+		  'resposta: mesmos elementos esperados'
+		).to.be.true
 	})
 	return verificarVinculos(contexto.edicoes[0].uuid, 'reserva')
 })
-Then('a resposta de definicoes deve informar erros de validacao', () => cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'not.be.empty')))
+Then('a resposta de definicoes deve informar erros de validacao', () => cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).should((valor) => expect(!estaVazio(valor), 'Contrato da API: nao vazio').to.be.true))
 Then('a projecao original da definicao deve ser preservada', () => {
-	cy.get('@definicoesResponse', { log: false }).its('body.detalhe', { log: false }).should((valor) => validarSeguro(valor, 'be.a', 'string')).should((valor) => validarSeguro(valor, 'not.be.empty'))
+	cy.get('@definicoesResponse', { log: false }).its('body.detalhe', { log: false }).should((valor) => expect(typeof valor === 'string', 'Contrato da API: tipo string').to.be.true).should((valor) => expect(!estaVazio(valor), 'Contrato da API: nao vazio').to.be.true)
 	return requisitar('GET', detalhe()).then((res) => {
 		validarStatus(res, 200)
-		expect(res.body.projecao_inscritos).to.eq(20)
+		expect(res.body.projecao_inscritos === 20, 'res.body.projecao_inscritos: igualdade esperada').to.be.true
 	})
 })
 
-Then('a resposta deve indicar definicao de polo nao encontrada', () => cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'deep.eq', { detalhe: 'Definição de Polo não encontrada.' })))
+Then('a resposta deve indicar definicao de polo nao encontrada', () => cy.get('@definicoesResponse', { log: false }).its('body', { log: false }).should((valor) => expect(Cypress._.isEqual(valor, { detalhe: 'Definição de Polo não encontrada.' }), 'Contrato da API: igualdade esperada').to.be.true))
 
 When('acesso definicoes com {string} em {string} com token invalido', (metodo, nome) => {
   cy.clearCookies()
@@ -265,27 +285,30 @@ When('filtro as definicoes exclusivas por {string}', (filtro) => {
     diagnostico.semPaginacao = { status: res.status, registros: Array.isArray(res.body) ? res.body.map(resumir) : null }
     return salvar().then(() => {
       diagnostico.vinculos.forEach((item, indice) => {
-        expect(item.tipoPreparado, 'Tipo preparado antes do filtro no vinculo ' + indice).to.eq(item.tipoEnviado)
-        expect(item.tipoPersistido, 'Tipo persistido do vinculo ' + indice).to.eq(item.tipoEnviado)
-        expect(item.polo).to.eq(contexto.polos[indice].uuid)
-        expect(item.edicao).to.eq(contexto.edicoes[0].uuid)
+        expect(item.tipoPreparado === item.tipoEnviado, 'Tipo preparado antes do filtro no vinculo ' + indice).to.be.true
+        expect(item.tipoPersistido === item.tipoEnviado, 'Tipo persistido do vinculo ' + indice).to.be.true
+        expect(item.polo === contexto.polos[indice].uuid, 'item.polo: igualdade esperada').to.be.true
+        expect(item.edicao === contexto.edicoes[0].uuid, 'item.edicao: igualdade esperada').to.be.true
       })
-      expect(diagnostico.paginada.status, 'HTTP paginado').to.eq(200)
-      expect(diagnostico.semPaginacao.status, 'HTTP sem paginacao').to.eq(200)
-      expect(diagnostico.paginada.registros, 'Registros paginados').to.be.an('array')
-      expect(diagnostico.semPaginacao.registros, 'Registros sem paginacao').to.be.an('array')
-      expect(diagnostico.semPaginacao.registros, 'Consistencia entre as duas consultas').to.have.deep.members(diagnostico.paginada.registros)
-      expect(diagnostico.paginada.count, 'Quantidade filtrada com paginacao').to.eq(1)
-      expect(diagnostico.paginada.registros).to.have.length(1)
-      expect(diagnostico.paginada.registros[0]).to.include({ polo_uuid: polo.uuid, edicao_uuid: qs.edicao, tipo: 'pendente' })
+      expect(diagnostico.paginada.status === 200, 'HTTP paginado').to.be.true
+      expect(diagnostico.semPaginacao.status === 200, 'HTTP sem paginacao').to.be.true
+      expect(Array.isArray(diagnostico.paginada.registros), 'Registros paginados').to.be.true
+      expect(Array.isArray(diagnostico.semPaginacao.registros), 'Registros sem paginacao').to.be.true
+      expect(mesmosMembros(diagnostico.semPaginacao.registros, diagnostico.paginada.registros, Cypress._.isEqual), 'Consistencia entre as duas consultas').to.be.true
+      expect(diagnostico.paginada.count === 1, 'Quantidade filtrada com paginacao').to.be.true
+      expect(diagnostico.paginada.registros != null && diagnostico.paginada.registros.length === 1, 'diagnostico.paginada.registros: quantidade esperada').to.be.true
+      expect(
+        incluiValores(diagnostico.paginada.registros[0], { polo_uuid: polo.uuid, edicao_uuid: qs.edicao, tipo: 'pendente' }),
+        'diagnostico.paginada.registros[0]: campos esperados preservados'
+      ).to.be.true
       return res
     })
   }).as('definicoesResponse')
 })
 When('consulto o historico exclusivo com limite de um registro', () => responder(requisitar('GET', raiz + 'historico/', { qs: { polo: contexto.polos[0].uuid, page: 1, page_size: 1 } })))
 Then('o historico paginado deve indicar um unico registro', () => cy.get('@definicoesResponse', { log: false }).then(({ body }) => {
-  expect(body.count).to.eq(1)
-  expect(body.next).to.eq(null)
-  expect(body.previous).to.eq(null)
+  expect(body.count === 1, 'body.count: igualdade esperada').to.be.true
+  expect(body.next === null, 'body.next: igualdade esperada').to.be.true
+  expect(body.previous === null, 'body.previous: igualdade esperada').to.be.true
 }))
 When('acesso definicao inexistente com {string}', (metodo) => responder(requisitar(metodo, rota('detalhe'), ['PUT', 'PATCH'].includes(metodo) ? { body: {} } : {})))
