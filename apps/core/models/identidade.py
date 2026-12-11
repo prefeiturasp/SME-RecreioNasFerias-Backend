@@ -12,6 +12,10 @@ class CargoPermitido(ModeloBase):
 
     codigo_cargo = models.IntegerField(unique=True)
     descricao_cargo = models.CharField(max_length=512, blank=True, default="")
+    eh_cargo_permitido_para_login = models.BooleanField(
+        "Permitido para login",
+        default=True,
+    )
 
     def __str__(self) -> str:
         """Representação textual do cargo permitido."""

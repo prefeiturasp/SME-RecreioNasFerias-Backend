@@ -1,6 +1,7 @@
 """Cobertura do fluxo de autenticação do app `core`."""
 
 import pytest
+from django.contrib.auth.models import Group, Permission
 from django.urls import resolve
 from rest_framework import status
 from rest_framework.exceptions import (
@@ -276,6 +277,119 @@ def test_auth_service_bloqueia_quando_nao_ha_cargo_autorizado() -> None:
         payload_bruto={},
     )
 
+    service = AuthService(coresso=FakeCoresso(identidade))
+
+    with pytest.raises(CargoNaoAutorizadoError):
+        service.login(TEST_RF, TEST_AUTH_INPUT)
+
+
+def _identidade(*cargos_efetivos: CargoCoresso) -> CoressoIdentity:
+    """Monta uma identidade CoreSSO com os cargos efetivos informados."""
+    return CoressoIdentity(
+        usuario_id_externo="abc",
+        rf=TEST_RF,
+        nome=TEST_NOME,
+        email=TEST_EMAIL,
+        cpf=TEST_CPF,
+        cargos=cargos_efetivos,
+        cargos_sobrepostos=(),
+        cargos_efetivos=cargos_efetivos,
+        perfis=(),
+        unidades_lotacao=(),
+        unidade_exercicio=None,
+        payload_bruto={},
+    )
+
+
+def test_login_aceita_perfil_com_cargo_sem_flag() -> None:
+    """Entra pelo perfil do catálogo mesmo com a flag de login desligada."""
+    cargo = CargoPermitido.objects.create(
+        codigo_cargo=8800201,
+        descricao_cargo="CARGO SEM LOGIN",
+        eh_cargo_permitido_para_login=False,
+    )
+    usuario = Usuario.objects.create_user(
+        TEST_RF,
+        TEST_EMAIL,
+        TEST_AUTH_INPUT,
+        rf=TEST_RF,
+        cargo_permitido=cargo,
+    )
+    grupo, _criado = Group.objects.get_or_create(name="GESTOR_DICEU")
+    usuario.groups.add(grupo)
+    identidade = _identidade(CargoCoresso(8800201, "CARGO SEM LOGIN"))
+
+    session = AuthService(coresso=FakeCoresso(identidade)).login(
+        TEST_RF,
+        TEST_AUTH_INPUT,
+    )
+
+    usuario.refresh_from_db()
+    assert session.cargo == cargo
+    assert usuario.cargo_permitido == cargo
+    assert list(usuario.groups.values_list("name", flat=True)) == [
+        "GESTOR_DICEU"
+    ]
+
+
+def test_login_bloqueia_perfil_sem_cargo_vinculado() -> None:
+    """Perfil do catálogo sem cargo vinculado não libera o login."""
+    usuario = Usuario.objects.create_user(
+        TEST_RF,
+        TEST_EMAIL,
+        TEST_AUTH_INPUT,
+        rf=TEST_RF,
+    )
+    grupo, _criado = Group.objects.get_or_create(name="GESTOR_DICEU")
+    usuario.groups.add(grupo)
+    identidade = _identidade(CargoCoresso(8800202, "CARGO AUSENTE"))
+    service = AuthService(coresso=FakeCoresso(identidade))
+
+    with pytest.raises(CargoNaoAutorizadoError):
+        service.login(TEST_RF, TEST_AUTH_INPUT)
+
+
+def test_login_bloqueia_cargo_sem_flag_e_sem_perfil() -> None:
+    """Cargo sem permissão de login não entra se não houver perfil."""
+    cargo = CargoPermitido.objects.create(
+        codigo_cargo=8800203,
+        descricao_cargo="CARGO SEM LOGIN",
+        eh_cargo_permitido_para_login=False,
+    )
+    Usuario.objects.create_user(
+        TEST_RF,
+        TEST_EMAIL,
+        TEST_AUTH_INPUT,
+        rf=TEST_RF,
+        cargo_permitido=cargo,
+    )
+    identidade = _identidade(CargoCoresso(8800203, "CARGO SEM LOGIN"))
+    service = AuthService(coresso=FakeCoresso(identidade))
+
+    with pytest.raises(CargoNaoAutorizadoError):
+        service.login(TEST_RF, TEST_AUTH_INPUT)
+
+
+def test_login_bloqueia_permissao_solta_sem_perfil() -> None:
+    """Permissão individual, sem grupo do catálogo, não libera o login."""
+    cargo = CargoPermitido.objects.create(
+        codigo_cargo=8800204,
+        descricao_cargo="CARGO SEM LOGIN",
+        eh_cargo_permitido_para_login=False,
+    )
+    usuario = Usuario.objects.create_user(
+        TEST_RF,
+        TEST_EMAIL,
+        TEST_AUTH_INPUT,
+        rf=TEST_RF,
+        cargo_permitido=cargo,
+    )
+    permissao = Permission.objects.get(
+        content_type__app_label="core",
+        codename="visualizar_usuarios",
+    )
+    usuario.user_permissions.add(permissao)
+    identidade = _identidade(CargoCoresso(8800204, "CARGO SEM LOGIN"))
     service = AuthService(coresso=FakeCoresso(identidade))
 
     with pytest.raises(CargoNaoAutorizadoError):

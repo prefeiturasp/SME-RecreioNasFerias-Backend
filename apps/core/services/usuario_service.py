@@ -116,7 +116,10 @@ class UsuarioService:
             email=consulta.email,
             cpf=consulta.cpf,
             unidade_lotacao=consulta.unidade_lotacao,
-            cargo_permitido=self._obter_cargo_permitido(consulta.codigo_cargo),
+            cargo_permitido=self._obter_cargo_permitido(
+                consulta.codigo_cargo,
+                consulta.descricao_cargo,
+            ),
             is_active=True,
         )
         usuario.set_unusable_password()
@@ -152,8 +155,16 @@ class UsuarioService:
     @staticmethod
     def _obter_cargo_permitido(
         codigo_cargo: int | None,
+        descricao_cargo: str | None = None,
     ) -> CargoPermitido | None:
-        """Liga o cargo somente quando ele já está na whitelist local."""
+        """Devolve o cargo local; código novo entra sem permissão de login."""
         if not codigo_cargo:
             return None
-        return CargoPermitido.objects.filter(codigo_cargo=codigo_cargo).first()
+        cargo, _criado = CargoPermitido.objects.get_or_create(
+            codigo_cargo=codigo_cargo,
+            defaults={
+                "descricao_cargo": descricao_cargo or "",
+                "eh_cargo_permitido_para_login": False,
+            },
+        )
+        return cargo

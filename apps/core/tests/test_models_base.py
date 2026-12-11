@@ -13,6 +13,13 @@ TEST_EMAIL = "usuario.teste@example.test"
 TEST_AUTH_INPUT = "credencial-teste"
 
 
+def test_cargo_semeado_permanece_permitido_para_login() -> None:
+    """Cargos da whitelist legada ficam aptos ao login por cargo."""
+    cargo = CargoPermitido.objects.get(codigo_cargo=2640)
+
+    assert cargo.eh_cargo_permitido_para_login is True
+
+
 def test_modelo_base_define_timestamps() -> None:
     """Verifica se o modelo base preenche identificadores e timestamps."""
     cargo = CargoPermitido.objects.create(
