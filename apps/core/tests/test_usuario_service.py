@@ -1,10 +1,12 @@
 """Testes das consultas do serviço de usuários."""
 
+from contextlib import nullcontext
 from typing import cast
 
 import pytest
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 
 from apps.core.models import CargoPermitido, Usuario
 from apps.core.services import UsuarioService
@@ -277,9 +279,10 @@ def test_consultar_por_rf_exige_rf_e_propaga_ausencia() -> None:
 def test_consultar_por_rf_rejeita_rf_fora_do_tamanho(rf: str) -> None:
     """RF com letra ou com mais de 7 dígitos não consulta a EOL."""
     eol = _EolFalso()
+    service = _service(eol)
 
     with pytest.raises(ValidationError) as erro:
-        _service(eol).consultar_por_rf(rf)
+        service.consultar_por_rf(rf)
 
     assert erro.value.message_dict["rf"] == [MENSAGEM_RF_INVALIDO]
     assert eol.chamadas == []
@@ -290,9 +293,10 @@ def test_criar_rejeita_rf_fora_do_tamanho(rf: str) -> None:
     """Cadastro com RF inválido não consulta a EOL."""
     Group.objects.get_or_create(name="GESTOR_DICEU")
     eol = _EolFalso()
+    service = _service(eol)
 
     with pytest.raises(ValidationError) as erro:
-        _service(eol).criar(rf=rf, tipo_perfil="GESTOR_DICEU")
+        service.criar(rf=rf, tipo_perfil="GESTOR_DICEU")
 
     assert erro.value.message_dict["rf"] == [MENSAGEM_RF_INVALIDO]
     assert eol.chamadas == []
@@ -342,9 +346,10 @@ def test_criar_nao_cria_cargo_fora_da_whitelist() -> None:
 def test_criar_rejeita_perfil_invalido_sem_chamar_a_eol() -> None:
     """Código fora de /api/v1/perfis/ não dispara a consulta externa."""
     eol = _EolFalso(servidor=_servidor_eol())
+    service = _service(eol)
 
     with pytest.raises(ValidationError, match=MENSAGEM_PERFIL_INVALIDO):
-        _service(eol).criar(rf="7070707", tipo_perfil="GESTOR_COSERV")
+        service.criar(rf="7070707", tipo_perfil="GESTOR_COSERV")
 
     assert eol.chamadas == []
 
@@ -353,9 +358,10 @@ def test_criar_rejeita_perfil_sem_grupo_cadastrado() -> None:
     """Perfil do catálogo sem grupo correspondente não é atribuído."""
     Group.objects.filter(name="GESTOR_COGED").delete()
     eol = _EolFalso(servidor=_servidor_eol())
+    service = _service(eol)
 
     with pytest.raises(ValidationError, match=MENSAGEM_PERFIL_INDISPONIVEL):
-        _service(eol).criar(rf="7070707", tipo_perfil="GESTOR_COGED")
+        service.criar(rf="7070707", tipo_perfil="GESTOR_COGED")
 
     assert eol.chamadas == []
 
@@ -365,8 +371,63 @@ def test_criar_impede_rf_duplicado() -> None:
     UsuarioFactory.create(rf="7070707", username="usuario-7070707")
     Group.objects.get_or_create(name="GESTOR_DICEU")
     eol = _EolFalso(servidor=_servidor_eol())
+    service = _service(eol)
 
     with pytest.raises(ValidationError, match=MENSAGEM_SERVIDOR_DUPLICADO):
-        _service(eol).criar(rf="7070707", tipo_perfil="GESTOR_DICEU")
+        service.criar(rf="7070707", tipo_perfil="GESTOR_DICEU")
 
     assert eol.chamadas == []
+
+
+def test_criar_traduz_integrity_error_em_rf_duplicado(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Traduz conflito de integridade ocorrido durante a gravação."""
+    grupo = Group(name="GESTOR_DICEU")
+    monkeypatch.setattr(Group.objects, "get", lambda **_kwargs: grupo)
+    monkeypatch.setattr(
+        "apps.core.services.usuario_service.validar_servidor_nao_cadastrado",
+        lambda _rf: None,
+    )
+    monkeypatch.setattr(
+        UsuarioService,
+        "_obter_cargo_permitido",
+        staticmethod(lambda _codigo: None),
+    )
+    monkeypatch.setattr(
+        "apps.core.services.usuario_service.transaction.atomic",
+        nullcontext,
+    )
+
+    def falhar_ao_salvar(_self: Usuario) -> None:
+        raise IntegrityError("rf duplicado")
+
+    monkeypatch.setattr(Usuario, "save", falhar_ao_salvar)
+    eol = _EolFalso(servidor=_servidor_eol())
+    service = _service(eol)
+
+    with pytest.raises(ValidationError) as erro:
+        service.criar(rf="7070707", tipo_perfil="GESTOR_DICEU")
+
+    assert erro.value.message_dict["rf"] == [MENSAGEM_SERVIDOR_DUPLICADO]
+    assert eol.chamadas == ["7070707"]
+
+
+def test_criar_sem_codigo_de_cargo_deixa_cargo_permitido_nulo() -> None:
+    """Não consulta a whitelist quando a EOL não informa código de cargo."""
+    Group.objects.get_or_create(name="GESTOR_DICEU")
+    servidor = ServidorEol(
+        rf="8080640",
+        cpf="12345678901",
+        email="ana@example.org",
+        nome="ANA SILVA",
+        cargos=(),
+    )
+
+    usuario = _service(_EolFalso(servidor=servidor)).criar(
+        rf="7070707",
+        tipo_perfil="GESTOR_DICEU",
+    )
+
+    assert usuario.cargo_permitido is None
+    assert usuario.unidade_lotacao == ""
