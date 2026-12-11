@@ -2,6 +2,7 @@ import { defineConfig } from 'cypress'
 import allureWriter from '@shelex/cypress-allure-plugin/writer.js'
 import { cloudPlugin } from 'cypress-cloud/plugin'
 import dotenv from 'dotenv'
+import cleanup from './cypress/plugins/cleanup.cjs'
 
 import createBundler from '@bahmutov/cypress-esbuild-preprocessor'
 import { addCucumberPreprocessorPlugin } from '@badeball/cypress-cucumber-preprocessor'
@@ -45,6 +46,7 @@ export default defineConfig({
     screenshotOnRunFailure: true,
     chromeWebSecurity: false,
     experimentalRunAllSpecs: true,
+    experimentalInteractiveRunEvents: true,
     failOnStatusCode: false,
 
     specPattern: 'cypress/e2e/**/*.feature',
@@ -57,6 +59,8 @@ export default defineConfig({
     animationDistanceThreshold: 5,
 
     async setupNodeEvents(on, config) {
+      const limpeza = cleanup.instalarLimpeza(on, config)
+      on = limpeza.on
       await addCucumberPreprocessorPlugin(on, config)
 
       on(
@@ -69,6 +73,8 @@ export default defineConfig({
       const enhancedConfig = await cloudPlugin(on, config)
 
       allureWriter(on, enhancedConfig)
+
+      limpeza.ativar()
 
       return enhancedConfig
     },

@@ -1,4 +1,6 @@
-const { expectSeguro: expect, validarSeguro } = require('../utils/assertions.cjs')
+const { resumirResposta } = require('../utils/resposta.cjs')
+const { estaVazio, incluiValores } = require('../utils/contratos.cjs')
+const { expectSeguro: expect } = require('../utils/assertions.cjs')
 const { Given, When, Then, Before, After } = require('@badeball/cypress-cucumber-preprocessor')
 const { autenticarNaApi } = require('./autenticacao.cjs')
 
@@ -19,8 +21,8 @@ const requisitar = (method, uuid = '', body, token = estado.token) => cy.request
 	failOnStatusCode: false, log: false,
 	...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
 	...(body === undefined ? {} : { body }),
-})
-const status = (res, esperado) => expect(res.status, `HTTP esperado: ${esperado}`).to.eq(esperado)
+}).then(resumirResposta)
+const status = (res, esperado) => expect(res.status === esperado, `HTTP esperado: ${esperado}`).to.be.true
 const autenticar = () => autenticarNaApi().then(({ body }) => { estado.token = body.token })
 const registrar = (res) => {
 	if (res.status === 201 && res.body.uuid) estado.criadas.push(res.body.uuid)
@@ -31,13 +33,13 @@ After({ tags: '@edicoes_validacoes' }, () => {
 	const falhas = []
 	return cy.wrap([...estado.criadas].reverse(), { log: false }).each((uuid) => requisitar('DELETE', uuid).then((res) => {
 		if (![204, 404].includes(res.status)) falhas.push(`${uuid}: HTTP ${res.status}`)
-	})).then(() => expect(falhas, 'Limpeza das edicoes criadas pelo cenario').to.be.empty)
+	})).then(() => expect(estaVazio(falhas), 'Limpeza das edicoes criadas pelo cenario').to.be.true)
 })
 
 Given('que autentiquei para validar as regras de edicoes', autenticar)
 Given('que existem duas edicoes exclusivas para validar regras', () => autenticar().then(() => requisitar('GET')).then((res) => {
 	status(res, 200)
-	expect(res.body).to.be.an('array')
+	expect(Array.isArray(res.body), 'res.body: tipo array').to.be.true
 	const hoje = new Date().toISOString().slice(0, 10)
 	const maiorFim = res.body.reduce((maior, edicao) => [maior, edicao.data_fim, edicao.inscricoes_fim].sort().pop(), dia(hoje, 30))
 	return cy.wrap([0, 1], { log: false }).each((indice) => {
@@ -50,7 +52,7 @@ Given('que existem duas edicoes exclusivas para validar regras', () => autentica
 		estado.payloads.push(body)
 		return requisitar('POST', '', body).then(registrar).then((response) => {
 			status(response, 201)
-			expect(response.body.uuid).to.be.a('string').and.not.be.empty
+			expect(typeof response.body.uuid === 'string' && !estaVazio(response.body.uuid), 'response.body.uuid: tipo string; nao vazio').to.be.true
 			estado.edicoes.push(response.body)
 		})
 	})
@@ -106,48 +108,48 @@ When('envio edicoes com a violacao {string} por POST PUT e PATCH', (regra) => {
 })
 Then('as tres operacoes devem retornar 400 sem alterar as edicoes', () => {
 	for (const { metodo, response } of estado.respostas) {
-		expect(response.status, `${metodo}: status HTTP`).to.eq(400)
-		expect(response.body, `${metodo}: mensagem de validacao`).not.to.be.empty
+		expect(response.status === 400, `${metodo}: status HTTP`).to.be.true
+		expect(!estaVazio(response.body), `${metodo}: mensagem de validacao`).to.be.true
 	}
 	return cy.wrap(estado.edicoes, { log: false }).each((edicao) => requisitar('GET', edicao.uuid).then((res) => {
 		status(res, 200)
-		expect(editar(res.body)).to.deep.eq(editar(edicao))
+		expect(Cypress._.isEqual(editar(res.body), editar(edicao)), 'resposta: igualdade esperada').to.be.true
 	}))
 })
 
 Then('a primeira edicao deve estar persistida conforme enviada', () => requisitar('GET', estado.edicoes[0].uuid).then((res) => {
 	status(res, 200)
-	expect(res.body).to.include(estado.payloads[0])
-	expect(res.body.status).to.eq('planejada')
-	expect(res.body.status_label).to.eq('Planejada')
+	expect(incluiValores(res.body, estado.payloads[0]), 'res.body: campos esperados preservados').to.be.true
+	expect(res.body.status === 'planejada', 'res.body.status: igualdade esperada').to.be.true
+	expect(res.body.status_label === 'Planejada', 'res.body.status_label: igualdade esperada').to.be.true
 }))
 When('altero a primeira edicao por PUT e PATCH', () => {
 	estado.put = { ...estado.payloads[0], nome: `${estado.payloads[0].nome} PUT`, data_fim: dia(estado.payloads[0].data_fim, 1) }
 	return requisitar('PUT', estado.edicoes[0].uuid, estado.put).then((res) => {
 		status(res, 200)
-		expect(res.body).to.include(estado.put)
+		expect(incluiValores(res.body, estado.put), 'res.body: campos esperados preservados').to.be.true
 		return requisitar('GET', estado.edicoes[0].uuid)
 	}).then((res) => {
 		status(res, 200)
-		expect(res.body).to.include(estado.put)
+		expect(incluiValores(res.body, estado.put), 'res.body: campos esperados preservados').to.be.true
 		estado.antesPatch = res.body
 		estado.nomePatch = `${estado.payloads[0].nome} PATCH`
 		return requisitar('PATCH', estado.edicoes[0].uuid, { nome: estado.nomePatch })
 	}).then((res) => {
 		status(res, 200)
-		expect(res.body.nome).to.eq(estado.nomePatch)
+		expect(res.body.nome === estado.nomePatch, 'res.body.nome: igualdade esperada').to.be.true
 	})
 })
 Then('os valores devem persistir e o PATCH deve preservar os demais campos', () => requisitar('GET', estado.edicoes[0].uuid).then((res) => {
 	status(res, 200)
-	expect(res.body.nome).to.eq(estado.nomePatch)
+	expect(res.body.nome === estado.nomePatch, 'res.body.nome: igualdade esperada').to.be.true
 	for (const [campo, valor] of Object.entries(estado.antesPatch)) {
-		if (!['nome', 'atualizado_em'].includes(campo)) expect(res.body[campo], campo).to.deep.eq(valor)
+		if (!['nome', 'atualizado_em'].includes(campo)) expect(Cypress._.isEqual(res.body[campo], valor), campo).to.be.true
 	}
 }))
 When('excluo a primeira edicao exclusiva de validacao', () => requisitar('DELETE', estado.edicoes[0].uuid).as('validacaoEdicoesResponse'))
 Then('consultar a edicao excluida deve retornar 404', () => {
-	cy.get('@validacaoEdicoesResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.empty'))
+	cy.get('@validacaoEdicoesResponse', { log: false }).its('body', { log: false }).should((valor) => expect(estaVazio(valor), 'Contrato da API: vazio').to.be.true)
 	return requisitar('GET', estado.edicoes[0].uuid).then((res) => status(res, 404))
 })
 
@@ -163,7 +165,7 @@ When('atualizo a edicao no limite {string}', (limite) => {
 })
 Then('os valores de limite da edicao devem estar persistidos', () => requisitar('GET', estado.edicoes[0].uuid).then((res) => {
   status(res, 200)
-  expect(res.body).to.include(estado.limite)
+  expect(incluiValores(res.body, estado.limite), 'res.body: campos esperados preservados').to.be.true
 }))
 When('acesso edicao com UUID malformado por {string}', (metodo) => requisitar(metodo, 'uuid-invalido', ['PUT', 'PATCH'].includes(metodo) ? {} : undefined).as('validacaoEdicoesResponse'))
 When('acesso a lista de edicoes com metodo nao permitido {string}', (metodo) => requisitar(metodo, '', ['PUT', 'PATCH'].includes(metodo) ? {} : undefined).as('validacaoEdicoesResponse'))

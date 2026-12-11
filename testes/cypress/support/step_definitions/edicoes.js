@@ -1,11 +1,13 @@
-const { expectSeguro: expect, validarSeguro } = require('../utils/assertions.cjs')
+const { resumirResposta } = require('../utils/resposta.cjs')
+const { ehObjeto, estaVazio, possuiCampos } = require('../utils/contratos.cjs')
+const { expectSeguro: expect } = require('../utils/assertions.cjs')
 const { Given, When, Then, Before, After } = require('@badeball/cypress-cucumber-preprocessor')
 const { autenticarNaApi } = require('./autenticacao.cjs')
 
 let edicoesCriadasNoCadastro = []
 Before({ tags: '@edicoes' }, () => { edicoesCriadasNoCadastro = [] })
 After({ tags: '@edicoes' }, () => cy.wrap(edicoesCriadasNoCadastro, { log: false }).each(({ token, uuid }) =>
-	excluirEdicaoExclusiva(token, uuid).then((res) => expect(res.status, 'Limpeza da edicao cadastrada').to.be.oneOf([204, 404]))
+	excluirEdicaoExclusiva(token, uuid).then((res) => expect([204, 404].includes(res.status), 'Limpeza da edicao cadastrada').to.be.true)
 ))
 
 const obterApiBaseUrl = () => Cypress.env('api_base_url').replace(/\/$/, '')
@@ -16,7 +18,7 @@ const criarEdicaoExclusiva = (token, finalidade) => {
 			method: 'GET',
 			url: `${obterApiBaseUrl()}/api/v1/edicoes/`,
 			headers: { Authorization: `Bearer ${token}` },
-		})
+		}).then(resumirResposta)
 		.then((response) => {
 			const maiorDataFim = response.body.reduce((maiorData, edicao) => {
 				return edicao.data_fim > maiorData ? edicao.data_fim : maiorData
@@ -39,9 +41,9 @@ const criarEdicaoExclusiva = (token, finalidade) => {
 						inscricoes_inicio: formatarData(dataInicio),
 						inscricoes_fim: formatarData(dataInicio),
 					},
-				})
+				}).then(resumirResposta)
 				.then((criacaoResponse) => {
-					expect(criacaoResponse.status, 'HTTP esperado: 201').to.eq(201)
+					expect(criacaoResponse.status === 201, 'HTTP esperado: 201').to.be.true
 					return criacaoResponse.body
 				})
 		})
@@ -53,7 +55,7 @@ const excluirEdicaoExclusiva = (token, uuid) => {
 		url: `${obterApiBaseUrl()}/api/v1/edicoes/${uuid}/`,
 		headers: { Authorization: `Bearer ${token}` },
 		failOnStatusCode: false, log: false,
-	})
+	}).then(resumirResposta)
 }
 
 Given('que o login institucional foi realizado para consultar edicoes', () => {
@@ -69,7 +71,7 @@ When('eu consulto a lista de edicoes', () => {
 			url: `${apiBaseUrl}/api/v1/edicoes/`,
 			headers: { Authorization: `Bearer ${token}` },
 			failOnStatusCode: false, log: false,
-		}).as('edicoesResponse')
+		}).then(resumirResposta).as('edicoesResponse')
 	})
 })
 
@@ -80,15 +82,15 @@ When('eu consulto a lista de edicoes sem token', () => {
 		method: 'GET',
 		url: `${apiBaseUrl}/api/v1/edicoes/`,
 		failOnStatusCode: false, log: false,
-	}).as('edicoesErrorResponse')
+	}).then(resumirResposta).as('edicoesErrorResponse')
 })
 
 Then('a API deve responder a lista de edicoes com status 200', () => {
-	cy.get('@edicoesResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200))
+	cy.get('@edicoesResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 200, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Then('a resposta deve conter uma lista de edicoes', () => {
-	cy.get('@edicoesResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.an', 'array'))
+	cy.get('@edicoesResponse', { log: false }).its('body', { log: false }).should((valor) => expect(Array.isArray(valor), 'Contrato da API: tipo array').to.be.true)
 })
 
 Then('cada edicao deve possuir os campos principais', () => {
@@ -97,15 +99,15 @@ Then('cada edicao deve possuir os campos principais', () => {
 		.then((edicoes) => {
 			const camposObrigatorios = ['uuid', 'nome', 'data_inicio', 'data_fim', 'inscricoes_inicio', 'inscricoes_fim', 'quantidade_inscritos', 'quantidade_atendimento_efetivo', 'quantidade_passeios', 'quantidade_apresentacoes', 'status', 'status_label', 'ativo', 'criado_em', 'atualizado_em']
 			edicoes.forEach((edicao, indice) => {
-				expect(edicao, `Edicao no indice ${indice}`).to.be.an('object')
+				expect(ehObjeto(edicao), `Edicao no indice ${indice}`).to.be.true
 				const camposAusentes = camposObrigatorios.filter((campo) => !Object.prototype.hasOwnProperty.call(edicao, campo))
-				expect(camposAusentes, `Edicao no indice ${indice}: campos obrigatorios ausentes`).to.be.empty
+				expect(estaVazio(camposAusentes), `Edicao no indice ${indice}: campos obrigatorios ausentes`).to.be.true
 			})
 		})
 })
 
 Then('a API deve responder a lista de edicoes com status 401', () => {
-	cy.get('@edicoesErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 401))
+	cy.get('@edicoesErrorResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 401, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Given('que o login institucional foi realizado para consultar uma edicao', () => {
@@ -119,8 +121,8 @@ Given('existe uma edicao cadastrada', () => {
 			method: 'GET',
 			url: `${obterApiBaseUrl()}/api/v1/edicoes/`,
 			headers: { Authorization: `Bearer ${token}` },
-		}).then((response) => {
-			expect(response.body).to.be.an('array').and.not.be.empty
+		}).then(resumirResposta).then((response) => {
+			expect(Array.isArray(response.body) && !estaVazio(response.body), 'response.body: tipo array; nao vazio').to.be.true
 			cy.wrap(response.body[0].uuid, { log: false }).as('edicaoUuid')
 		})
 	})
@@ -134,7 +136,7 @@ When('eu consulto a edicao pelo UUID', () => {
 				url: `${obterApiBaseUrl()}/api/v1/edicoes/${uuid}/`,
 				headers: { Authorization: `Bearer ${token}` },
 				failOnStatusCode: false, log: false,
-			}).as('edicaoResponse')
+			}).then(resumirResposta).as('edicaoResponse')
 		})
 	})
 })
@@ -144,19 +146,22 @@ When('eu consulto uma edicao pelo UUID sem token', () => {
 		method: 'GET',
 		url: `${obterApiBaseUrl()}/api/v1/edicoes/00000000-0000-0000-0000-000000000000/`,
 		failOnStatusCode: false, log: false,
-	}).as('edicaoErrorResponse')
+	}).then(resumirResposta).as('edicaoErrorResponse')
 })
 
 Then('a API deve responder ao detalhe da edicao com status 200', () => {
-	cy.get('@edicaoResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200))
+	cy.get('@edicaoResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 200, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Then('a resposta deve conter os dados principais da edicao', () => {
-	cy.get('@edicaoResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'include.all.keys', ['uuid', 'nome', 'data_inicio', 'data_fim', 'inscricoes_inicio', 'inscricoes_fim', 'status', 'status_label', 'ativo']))
+	cy.get('@edicaoResponse', { log: false }).its('body', { log: false }).should((valor) => expect(
+	  possuiCampos(valor, ['uuid', 'nome', 'data_inicio', 'data_fim', 'inscricoes_inicio', 'inscricoes_fim', 'status', 'status_label', 'ativo']),
+	  'Contrato da API: campos obrigatorios do contrato'
+	).to.be.true)
 })
 
 Then('a API deve responder ao detalhe da edicao com status 401', () => {
-	cy.get('@edicaoErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 401))
+	cy.get('@edicaoErrorResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 401, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Given('que o login institucional foi realizado para criar edicao', () => {
@@ -170,7 +175,7 @@ When('eu envio os dados de uma nova edicao', () => {
 			method: 'GET',
 			url: `${obterApiBaseUrl()}/api/v1/edicoes/`,
 			headers: { Authorization: `Bearer ${token}` },
-		}).then((response) => {
+		}).then(resumirResposta).then((response) => {
 			const datasConfiguradas = [Cypress.env('edicao_data_inicio'), Cypress.env('edicao_data_fim'), Cypress.env('edicao_inscricoes_inicio'), Cypress.env('edicao_inscricoes_fim')]
 			const maiorDataFim = response.body.reduce((maiorData, edicao) => {
 				return [maiorData, edicao.data_fim, edicao.inscricoes_fim].sort().pop()
@@ -214,7 +219,7 @@ When('eu envio os dados de uma nova edicao', () => {
 				headers: { Authorization: `Bearer ${token}` },
 				body: payload,
 				failOnStatusCode: false, log: false,
-			}).then((res) => {
+			}).then(resumirResposta).then((res) => {
 				if (res.status === 201 && res.body.uuid) edicoesCriadasNoCadastro.push({ token, uuid: res.body.uuid })
 				return res
 			}).as('criacaoEdicaoResponse')
@@ -230,22 +235,25 @@ When('eu envio um payload invalido para criar edicao', () => {
 			headers: { Authorization: `Bearer ${token}` },
 			body: {},
 			failOnStatusCode: false, log: false,
-		}).as('criacaoEdicaoErrorResponse')
+		}).then(resumirResposta).as('criacaoEdicaoErrorResponse')
 	})
 })
 
 Then('a API deve responder a criacao de edicao com status 201', () => {
 	cy.get('@criacaoEdicaoResponse', { log: false }).then((response) => {
-		expect(response.status, 'HTTP esperado: 201').to.eq(201)
+		expect(response.status === 201, 'HTTP esperado: 201').to.be.true
 	})
 })
 
 Then('a resposta deve conter os dados da edicao criada', () => {
-	cy.get('@criacaoEdicaoResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'include.all.keys', ['uuid', 'nome', 'data_inicio', 'data_fim', 'inscricoes_inicio', 'inscricoes_fim', 'status', 'status_label', 'ativo']))
+	cy.get('@criacaoEdicaoResponse', { log: false }).its('body', { log: false }).should((valor) => expect(
+	  possuiCampos(valor, ['uuid', 'nome', 'data_inicio', 'data_fim', 'inscricoes_inicio', 'inscricoes_fim', 'status', 'status_label', 'ativo']),
+	  'Contrato da API: campos obrigatorios do contrato'
+	).to.be.true)
 })
 
 Then('a API deve responder a criacao de edicao com status 400', () => {
-	cy.get('@criacaoEdicaoErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 400))
+	cy.get('@criacaoEdicaoErrorResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 400, 'Contrato da API: igualdade esperada').to.be.true)
 })
 
 Given('que o login institucional foi realizado para atualizar edicao', () => {
@@ -273,7 +281,7 @@ When('eu atualizo os dados da edicao', () => {
 					inscricoes_fim: edicao.inscricoes_fim,
 				},
 				failOnStatusCode: false, log: false,
-			}).as('atualizacaoEdicaoResponse')
+			}).then(resumirResposta).as('atualizacaoEdicaoResponse')
 		})
 	})
 })
@@ -287,31 +295,34 @@ When('eu envio um payload invalido para atualizar edicao', () => {
 				headers: { Authorization: `Bearer ${token}` },
 				body: {},
 				failOnStatusCode: false, log: false,
-			}).as('atualizacaoEdicaoErrorResponse')
+			}).then(resumirResposta).as('atualizacaoEdicaoErrorResponse')
 		})
 	})
 })
 
 Then('a API deve responder a atualizacao de edicao com status 200', () => {
 	cy.get('@atualizacaoEdicaoResponse', { log: false }).then((response) => {
-		expect(response.status, 'HTTP esperado: 200').to.eq(200)
+		expect(response.status === 200, 'HTTP esperado: 200').to.be.true
 	})
 })
 
 Then('a resposta deve conter os dados atualizados da edicao', () => {
-	cy.get('@atualizacaoEdicaoResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'include.all.keys', ['uuid', 'nome', 'data_inicio', 'data_fim', 'inscricoes_inicio', 'inscricoes_fim', 'status', 'status_label', 'ativo']))
+	cy.get('@atualizacaoEdicaoResponse', { log: false }).its('body', { log: false }).should((valor) => expect(
+	  possuiCampos(valor, ['uuid', 'nome', 'data_inicio', 'data_fim', 'inscricoes_inicio', 'inscricoes_fim', 'status', 'status_label', 'ativo']),
+	  'Contrato da API: campos obrigatorios do contrato'
+	).to.be.true)
 	cy.get('@authToken', { log: false }).then((token) => {
 		cy.get('@edicaoAtual', { log: false }).then((edicao) => {
-			excluirEdicaoExclusiva(token, edicao.uuid).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
+			excluirEdicaoExclusiva(token, edicao.uuid).its('status', { log: false }).should((valor) => expect(valor === 204, 'Contrato da API: igualdade esperada').to.be.true)
 		})
 	})
 })
 
 Then('a API deve responder a atualizacao de edicao com status 400', () => {
-	cy.get('@atualizacaoEdicaoErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 400))
+	cy.get('@atualizacaoEdicaoErrorResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 400, 'Contrato da API: igualdade esperada').to.be.true)
 	cy.get('@authToken', { log: false }).then((token) => {
 		cy.get('@edicaoAtual', { log: false }).then((edicao) => {
-			excluirEdicaoExclusiva(token, edicao.uuid).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
+			excluirEdicaoExclusiva(token, edicao.uuid).its('status', { log: false }).should((valor) => expect(valor === 204, 'Contrato da API: igualdade esperada').to.be.true)
 		})
 	})
 })
@@ -335,7 +346,7 @@ When('eu atualizo parcialmente os dados da edicao', () => {
 				headers: { Authorization: `Bearer ${token}` },
 				body: { nome: `${edicao.nome} - parcial ${Date.now()}` },
 				failOnStatusCode: false, log: false,
-			}).as('atualizacaoParcialResponse')
+			}).then(resumirResposta).as('atualizacaoParcialResponse')
 		})
 	})
 })
@@ -349,31 +360,34 @@ When('eu envio um payload invalido para atualizar edicao parcialmente', () => {
 				headers: { Authorization: `Bearer ${token}` },
 				body: { nome: '' },
 				failOnStatusCode: false, log: false,
-			}).as('atualizacaoParcialErrorResponse')
+			}).then(resumirResposta).as('atualizacaoParcialErrorResponse')
 		})
 	})
 })
 
 Then('a API deve responder a atualizacao parcial com status 200', () => {
 	cy.get('@atualizacaoParcialResponse', { log: false }).then((response) => {
-		expect(response.status, 'HTTP esperado: 200').to.eq(200)
+		expect(response.status === 200, 'HTTP esperado: 200').to.be.true
 	})
 })
 
 Then('a resposta deve conter os dados da edicao atualizada parcialmente', () => {
-	cy.get('@atualizacaoParcialResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'include.all.keys', ['uuid', 'nome', 'data_inicio', 'data_fim', 'inscricoes_inicio', 'inscricoes_fim', 'status', 'status_label', 'ativo']))
+	cy.get('@atualizacaoParcialResponse', { log: false }).its('body', { log: false }).should((valor) => expect(
+	  possuiCampos(valor, ['uuid', 'nome', 'data_inicio', 'data_fim', 'inscricoes_inicio', 'inscricoes_fim', 'status', 'status_label', 'ativo']),
+	  'Contrato da API: campos obrigatorios do contrato'
+	).to.be.true)
 	cy.get('@authToken', { log: false }).then((token) => {
 		cy.get('@edicaoParcial', { log: false }).then((edicao) => {
-			excluirEdicaoExclusiva(token, edicao.uuid).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
+			excluirEdicaoExclusiva(token, edicao.uuid).its('status', { log: false }).should((valor) => expect(valor === 204, 'Contrato da API: igualdade esperada').to.be.true)
 		})
 	})
 })
 
 Then('a API deve responder a atualizacao parcial com status 400', () => {
-	cy.get('@atualizacaoParcialErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 400))
+	cy.get('@atualizacaoParcialErrorResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 400, 'Contrato da API: igualdade esperada').to.be.true)
 	cy.get('@authToken', { log: false }).then((token) => {
 		cy.get('@edicaoParcial', { log: false }).then((edicao) => {
-			excluirEdicaoExclusiva(token, edicao.uuid).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
+			excluirEdicaoExclusiva(token, edicao.uuid).its('status', { log: false }).should((valor) => expect(valor === 204, 'Contrato da API: igualdade esperada').to.be.true)
 		})
 	})
 })
@@ -389,7 +403,7 @@ Given('uma edicao exclusiva foi criada para exclusao', () => {
 			method: 'GET',
 			url: `${obterApiBaseUrl()}/api/v1/edicoes/`,
 			headers: { Authorization: `Bearer ${token}` },
-		}).then((response) => {
+		}).then(resumirResposta).then((response) => {
 			const maiorDataFim = response.body.reduce((maiorData, edicao) => {
 				return edicao.data_fim > maiorData ? edicao.data_fim : maiorData
 			}, '2030-01-01')
@@ -412,7 +426,7 @@ Given('uma edicao exclusiva foi criada para exclusao', () => {
 				url: `${obterApiBaseUrl()}/api/v1/edicoes/`,
 				headers: { Authorization: `Bearer ${token}` },
 				body: payload,
-			})
+			}).then(resumirResposta)
 				.its('body.uuid', { log: false })
 				.as('edicaoExclusaoUuid')
 		})
@@ -427,14 +441,14 @@ When('eu excluo a edicao pelo UUID', () => {
 				url: `${obterApiBaseUrl()}/api/v1/edicoes/${uuid}/`,
 				headers: { Authorization: `Bearer ${token}` },
 				failOnStatusCode: false, log: false,
-			}).as('exclusaoEdicaoResponse')
+			}).then(resumirResposta).as('exclusaoEdicaoResponse')
 		})
 	})
 })
 
 Then('a API deve responder a exclusao de edicao com status 204', () => {
-	cy.get('@exclusaoEdicaoResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
-	cy.get('@exclusaoEdicaoResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.empty'))
+	cy.get('@exclusaoEdicaoResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === 204, 'Contrato da API: igualdade esperada').to.be.true)
+	cy.get('@exclusaoEdicaoResponse', { log: false }).its('body', { log: false }).should((valor) => expect(estaVazio(valor), 'Contrato da API: vazio').to.be.true)
 })
 
 

@@ -1,4 +1,6 @@
-const { expectSeguro: expect, validarSeguro } = require('../utils/assertions.cjs')
+const { resumirResposta } = require('../utils/resposta.cjs')
+const { possuiCampos, incluiValores, estaVazio, mesmosMembros } = require('../utils/contratos.cjs')
+const { expectSeguro: expect } = require('../utils/assertions.cjs')
 const { Given, When, Then, Before, After } = require('@badeball/cypress-cucumber-preprocessor')
 const { autenticarNaApi } = require('./autenticacao.cjs')
 const campos = require('../../fixtures/polos_campos.json')
@@ -9,9 +11,9 @@ Before({ tags: '@polos_validacoes' }, () => { estado = { criados: [], polos: [],
 const request = (method, path = '', options = {}, token = estado.token) => cy.request({
 	method, url: `${Cypress.env('api_base_url').replace(/\/$/, '')}/api/v1/polos/${path}`,
 	failOnStatusCode: false, log: false, ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}), ...options,
-})
-const status = (res, esperado) => expect(res.status, `HTTP esperado: ${esperado}`).to.eq(esperado)
-const contrato = (body, nome) => expect(body).to.include.all.keys(campos[nome])
+}).then(resumirResposta)
+const status = (res, esperado) => expect(res.status === esperado, `HTTP esperado: ${esperado}`).to.be.true
+const contrato = (body, nome) => expect(possuiCampos(body, campos[nome]), 'body: campos obrigatorios do contrato').to.be.true
 const registrar = (res) => {
 	if (res.status === 201 && res.body.uuid) estado.criados.push(res.body.uuid)
 	return res
@@ -25,29 +27,29 @@ When('cadastro e atualizo polos com nome repetido {string}', (variacao) => {
 	const body = { ...estado.payloads[0], nome_polo: estado.nomeRepetido, codigo_eol: codigo }
 	return request('POST', '', { body }).then(registrar).then((res) => {
 		status(res, 201)
-		expect(res.body).to.include(body)
+		expect(incluiValores(res.body, body), 'res.body: campos esperados preservados').to.be.true
 		estado.repetido = res.body
 		return request('PUT', `${estado.polos[0].uuid}/`, { body: { ...estado.payloads[0], nome_polo: estado.nomeRepetido } })
 	}).then((res) => {
 		status(res, 200)
-		expect(res.body.nome_polo).to.eq(estado.nomeRepetido)
+		expect(res.body.nome_polo === estado.nomeRepetido, 'res.body.nome_polo: igualdade esperada').to.be.true
 		return request('GET', `${estado.polos[0].uuid}/`)
 	}).then((res) => {
 		status(res, 200)
-		expect(res.body.nome_polo).to.eq(estado.nomeRepetido)
+		expect(res.body.nome_polo === estado.nomeRepetido, 'res.body.nome_polo: igualdade esperada').to.be.true
 		return request('PATCH', `${estado.repetido.uuid}/`, { body: { nome_polo: estado.polos[1].nome_polo } })
 	}).then((res) => {
 		status(res, 200)
-		expect(res.body.nome_polo).to.eq(estado.polos[1].nome_polo)
+		expect(res.body.nome_polo === estado.polos[1].nome_polo, 'res.body.nome_polo: igualdade esperada').to.be.true
 	})
 })
 Then('os nomes repetidos devem persistir com codigos EOL distintos', () => {
 	const polos = [...estado.polos, estado.repetido]
-	expect(new Set(polos.map((polo) => polo.codigo_eol)).size).to.eq(3)
+	expect(new Set(polos.map((polo) => polo.codigo_eol)).size === 3, 'resposta: igualdade esperada').to.be.true
 	return cy.wrap(polos, { log: false }).each((polo, indice) => request('GET', `${polo.uuid}/`).then((res) => {
 		status(res, 200)
-		expect(res.body.codigo_eol).to.eq(polo.codigo_eol)
-		expect(res.body.nome_polo).to.eq(indice === 0 ? estado.nomeRepetido : estado.polos[1].nome_polo)
+		expect(res.body.codigo_eol === polo.codigo_eol, 'res.body.codigo_eol: igualdade esperada').to.be.true
+		expect(res.body.nome_polo === (indice === 0 ? estado.nomeRepetido : estado.polos[1].nome_polo), 'res.body.nome_polo: igualdade esperada').to.be.true
 	}))
 })
 const rota = (nome) => nome === 'lista' ? '' : nome === 'detalhe' ? `${inexistente}/` : `${nome}/`
@@ -55,7 +57,7 @@ After({ tags: '@polos_validacoes' }, () => {
 	const falhas = []
 	return cy.wrap([...estado.criados].reverse(), { log: false }).each((uuid) => request('DELETE', `${uuid}/`).then((res) => {
 		if (![204, 404].includes(res.status)) falhas.push(`${uuid}: HTTP ${res.status}`)
-	})).then(() => expect(falhas, 'Limpeza de polos exclusivos').to.be.empty)
+	})).then(() => expect(estaVazio(falhas), 'Limpeza de polos exclusivos').to.be.true)
 })
 Given('que autentiquei para validar polos', autenticar)
 Given('que existem dois polos exclusivos de validacao', () => autenticar().then(() => {
@@ -91,7 +93,7 @@ When('valido a regra de polos {string} por POST PUT e PATCH', (regra) => {
 		'capacidade nao numerica': { quantidade_maxima_alunos: 'abc' }, 'tipo invalido': { tipo: 'invalido' },
 		'gestao invalida': { gestao: 'invalida' }, 'status invalido': { status: 'invalido' },
 	}
-	expect(erros).to.have.property(regra)
+	expect(erros != null && Object.hasOwn(erros, regra), 'erros: chave mapeada').to.be.true
 	return cy.wrap(['POST', 'PUT', 'PATCH'], { log: false }).each((method) => {
 		const base = method === 'POST' ? { ...estado.payloads[0], nome_polo: `${estado.marca}-novo`, codigo_eol: String(Cypress._.random(1000000, 9999999)) } : estado.payloads[0]
 		return request(method, method === 'POST' ? '' : `${estado.polos[0].uuid}/`, { body: method === 'PATCH' ? erros[regra] : { ...base, ...erros[regra] } }).then(registrar).then((res) => { estado.respostas.push({ method, res }) })
@@ -99,12 +101,12 @@ When('valido a regra de polos {string} por POST PUT e PATCH', (regra) => {
 })
 Then('as operacoes de polos devem retornar 400 e preservar os dados', () => {
 	estado.respostas.forEach(({ method, res }) => {
-		expect(res.status, `${method}: status HTTP`).to.eq(400)
-		expect(res.body).not.to.be.empty
+		expect(res.status === 400, `${method}: status HTTP`).to.be.true
+		expect(!estaVazio(res.body), 'res.body: nao vazio').to.be.true
 	})
 	return cy.wrap(estado.polos, { log: false }).each((polo) => request('GET', `${polo.uuid}/`).then((res) => {
 		status(res, 200)
-		expect(res.body).to.deep.eq(polo)
+		expect(Cypress._.isEqual(res.body, polo), 'res.body: igualdade esperada').to.be.true
 	}))
 })
 
@@ -121,52 +123,59 @@ When('filtro os polos de validacao por {string}', (filtro) => {
 })
 Then('o filtro deve retornar apenas o primeiro polo', () => cy.get('@polosValidacaoResponse', { log: false }).then((res) => {
 	status(res, 200)
-	expect(res.body).to.be.an('array').and.have.length(1)
+	expect(Array.isArray(res.body) && res.body != null && res.body.length === 1, 'res.body: tipo array; quantidade esperada').to.be.true
 	contrato(res.body[0], 'Polo')
-	expect(res.body[0].uuid).to.eq(estado.polos[0].uuid)
+	expect(res.body[0].uuid === estado.polos[0].uuid, 'res.body[0].uuid: igualdade esperada').to.be.true
 }))
 When('consulto duas paginas dos polos de validacao', () => cy.wrap([1, 2], { log: false }).each((page) => request('GET', '', { qs: { busca: estado.marca, page_size: 1, page } }).then((res) => {
 	status(res, 200)
-	expect(res.body.count).to.eq(2)
-	expect(res.body.results).to.be.an('array').and.have.length(1)
+	expect(res.body.count === 2, 'res.body.count: igualdade esperada').to.be.true
+	expect(Array.isArray(res.body.results) && res.body.results != null && res.body.results.length === 1, 'res.body.results: tipo array; quantidade esperada').to.be
+	  .true
 	contrato(res.body.results[0], 'Polo')
 	estado.respostas.push(res.body.results[0].uuid)
 })))
 Then('as paginas devem conter os dois polos sem repeticao', () => {
-	expect(estado.respostas).to.have.members(estado.polos.map((polo) => polo.uuid))
+	expect(
+	  mesmosMembros(
+	    estado.respostas,
+	    estado.polos.map((polo) => polo.uuid)
+	  ),
+	  'estado.respostas: mesmos elementos esperados'
+	).to.be.true
 })
 When('busco um polo sem correspondencia', () => request('GET', '', { qs: { busca: `${estado.marca}-inexistente`, desabilita_paginacao: true } }).as('polosValidacaoResponse'))
-Then('a busca de polos deve retornar lista vazia', () => cy.get('@polosValidacaoResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'deep.eq', [])))
+Then('a busca de polos deve retornar lista vazia', () => cy.get('@polosValidacaoResponse', { log: false }).its('body', { log: false }).should((valor) => expect(Cypress._.isEqual(valor, []), 'Contrato da API: igualdade esperada').to.be.true))
 
 When('verifico a persistencia da criacao e das atualizacoes do polo', () => request('GET', `${estado.polos[0].uuid}/`).then((res) => {
 	status(res, 200)
-	expect(res.body).to.include(estado.payloads[0])
+	expect(incluiValores(res.body, estado.payloads[0]), 'res.body: campos esperados preservados').to.be.true
 	estado.put = { ...estado.payloads[0], nome_polo: `${estado.marca}-PUT`, quantidade_maxima_alunos: 120, ponto_focal_nome: 'Contato atualizado' }
 	return request('PUT', `${estado.polos[0].uuid}/`, { body: estado.put })
 }).then((res) => {
 	status(res, 200)
-	expect(res.body).to.include(estado.put)
+	expect(incluiValores(res.body, estado.put), 'res.body: campos esperados preservados').to.be.true
 	return request('GET', `${estado.polos[0].uuid}/`)
 }).then((res) => {
 	status(res, 200)
-	expect(res.body).to.include(estado.put)
+	expect(incluiValores(res.body, estado.put), 'res.body: campos esperados preservados').to.be.true
 	estado.antesPatch = res.body
 	return request('PATCH', `${estado.polos[0].uuid}/`, { body: { nome_polo: `${estado.marca}-PATCH` } })
-}).then((res) => { status(res, 200); expect(res.body.nome_polo).to.eq(`${estado.marca}-PATCH`) }))
+}).then((res) => { status(res, 200); expect(res.body.nome_polo === `${estado.marca}-PATCH`, 'res.body.nome_polo: igualdade esperada').to.be.true }))
 Then('o PATCH do polo deve preservar os campos omitidos', () => request('GET', `${estado.polos[0].uuid}/`).then((res) => {
 	status(res, 200)
-	expect(res.body.nome_polo).to.eq(`${estado.marca}-PATCH`)
-	for (const [campo, valor] of Object.entries(estado.antesPatch)) if (!['nome_polo', 'atualizado_em'].includes(campo)) expect(res.body[campo], campo).to.deep.eq(valor)
+	expect(res.body.nome_polo === `${estado.marca}-PATCH`, 'res.body.nome_polo: igualdade esperada').to.be.true
+	for (const [campo, valor] of Object.entries(estado.antesPatch)) if (!['nome_polo', 'atualizado_em'].includes(campo)) expect(Cypress._.isEqual(res.body[campo], valor), campo).to.be.true
 }))
 When('excluo o polo exclusivo de validacao', () => request('DELETE', `${estado.polos[0].uuid}/`).as('polosValidacaoResponse'))
 Then('o polo excluido deve retornar 404', () => {
-	cy.get('@polosValidacaoResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.empty'))
+	cy.get('@polosValidacaoResponse', { log: false }).its('body', { log: false }).should((valor) => expect(estaVazio(valor), 'Contrato da API: vazio').to.be.true)
 	return request('GET', `${estado.polos[0].uuid}/`).then((res) => status(res, 404))
 })
 When('consulto dados da unidade sem codigo EOL', () => request('GET', 'dados-da-unidade/').as('polosValidacaoResponse'))
 Then('os dados da unidade sem codigo devem estar vazios', () => cy.get('@polosValidacaoResponse', { log: false }).its('body', { log: false }).then((body) => {
 	contrato(body, 'DadosUnidade')
-	Object.entries(body).forEach(([campo, valor]) => expect(valor, campo).to.eq(''))
+	Object.entries(body).forEach(([campo, valor]) => expect(valor === '', campo).to.be.true)
 }))
 
 When('consulto o recurso auxiliar {string} com parametros de paginacao', (nome) => {
@@ -174,21 +183,21 @@ When('consulto o recurso auxiliar {string} com parametros de paginacao', (nome) 
   return request('GET', nome + '/', { qs: { page: 1, page_size: 1 } }).as('polosValidacaoResponse')
 })
 Then('o recurso auxiliar de polos deve retornar uma lista com contrato valido', () => cy.get('@polosValidacaoResponse', { log: false }).then(({ body }) => {
-  expect(body).to.be.an('array')
+  expect(Array.isArray(body), 'body: tipo array').to.be.true
   const campos = estado.recursoAuxiliar === 'dres' ? ['codigo_dre', 'sigla_dre', 'nome_dre'] : ['codigo', 'descricao_sigla']
   body.forEach((item) => {
-    expect(item).to.include.all.keys(campos)
-    campos.forEach((campo) => expect(item[campo], campo).not.to.eq(null).and.not.to.eq(undefined))
+    expect(possuiCampos(item, campos), 'item: campos obrigatorios do contrato').to.be.true
+    campos.forEach((campo) => expect(!(item[campo] === null) && !(item[campo] === undefined), campo).to.be.true)
   })
 }))
 When('consulto dados da unidade com codigo EOL configurado', () => {
   const codigo = Cypress.env('eol_codigo_unidade')
-  expect(codigo, 'Configure EOL_CODIGO_UNIDADE com uma unidade valida na EOL').to.be.a('string').and.not.be.empty
+  expect(typeof codigo === 'string' && !estaVazio(codigo), 'Configure EOL_CODIGO_UNIDADE com uma unidade valida na EOL').to.be.true
   return request('GET', 'dados-da-unidade/', { qs: { codigo_eol: codigo }, log: false }).as('polosValidacaoResponse')
 })
 Then('os dados da unidade devem corresponder ao codigo EOL configurado', () => cy.get('@polosValidacaoResponse', { log: false }).then(({ body }) => {
   contrato(body, 'DadosUnidade')
-  expect(String(body.codigo_eol)).to.eq(Cypress.env('eol_codigo_unidade'))
-  expect(body.nome).to.be.a('string').and.not.be.empty
+  expect(String(body.codigo_eol) === Cypress.env('eol_codigo_unidade'), 'resposta: igualdade esperada').to.be.true
+  expect(typeof body.nome === 'string' && !estaVazio(body.nome), 'body.nome: tipo string; nao vazio').to.be.true
 }))
 
