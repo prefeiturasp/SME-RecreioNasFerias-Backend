@@ -329,6 +329,53 @@ def test_criar_grava_dados_da_eol_e_o_perfil() -> None:
 
 def test_criar_grava_cargo_novo_sem_permissao_de_login() -> None:
     """Cria o cargo ausente sem permissão de login e vincula o servidor."""
+    """Cria o cargo ausente sem permissão de login e vincula o servidor."""
+    Group.objects.get_or_create(name="GESTOR_DICEU")
+    cargo_eol = CargoServidorEol(
+        codigo_cargo=999999,
+        descricao_cargo="CARGO FORA DA LISTA",
+        codigo_unidade="121000",
+        descricao_unidade="COCEU",
+        codigo_dre="121000",
+        contrato_externo=False,
+    )
+    eol = _EolFalso(servidor=_servidor_eol(cargos=(cargo_eol,)))
+
+    usuario = _service(eol).criar(rf="7070707", tipo_perfil="GESTOR_DICEU")
+
+    cargo = CargoPermitido.objects.get(codigo_cargo=999999)
+    assert usuario.cargo_permitido == cargo
+    assert cargo.descricao_cargo == "CARGO FORA DA LISTA"
+    assert cargo.eh_cargo_permitido_para_login is False
+    assert usuario.unidade_lotacao == "COCEU"
+
+
+def test_criar_retorna_usuario_quando_envio_email_falha(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mantém o cadastro e retorna sucesso mesmo se o e-mail falhar."""
+    Group.objects.get_or_create(name="GESTOR_DICEU")
+    eol = _EolFalso(servidor=_servidor_eol())
+
+    def falhar_envio(**_kwargs: object) -> None:
+        raise RuntimeError("Falha simulada no envio")
+
+    monkeypatch.setattr(
+        "apps.core.services.usuario_service.EnviaEmailService.enviar",
+        falhar_envio,
+    )
+
+    usuario = _service(eol).criar(
+        rf="7070707",
+        tipo_perfil="GESTOR_DICEU",
+    )
+
+    assert usuario.pk is not None
+    assert Usuario.objects.filter(pk=usuario.pk, rf="7070707").exists()
+
+
+def test_criar_nao_cria_cargo_fora_da_whitelist() -> None:
+    """Deixa o cargo nulo quando o código não está na whitelist."""
     Group.objects.get_or_create(name="GESTOR_DICEU")
     cargo_eol = CargoServidorEol(
         codigo_cargo=999999,
