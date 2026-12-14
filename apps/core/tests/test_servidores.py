@@ -106,6 +106,7 @@ def test_filtra_usuarios_por_todos_os_parametros(
             "nome_completo": "Ana da Silva",
             "email": "ana.silva@example.org",
             "cpf": "12345678901",
+            "cpf_anonimizado": "123.XXX.XXX-01",
             "unidade_lotacao": "COCEU",
             "cargo": {
                 "uuid": str(cargo.uuid),

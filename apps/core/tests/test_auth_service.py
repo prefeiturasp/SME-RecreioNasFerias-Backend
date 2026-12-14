@@ -3,8 +3,9 @@
 import pytest
 from django.contrib.auth.models import Group, Permission
 
-from apps.core.models import Usuario
+from apps.core.models import CargoPermitido, Usuario
 from apps.core.services.auth_service import AuthService
+from apps.integracoes.coresso.port import CargoCoresso
 
 pytestmark = pytest.mark.django_db
 
@@ -12,6 +13,41 @@ pytestmark = pytest.mark.django_db
 def test_obter_cargo_autorizado_sem_cargos_retorna_none() -> None:
     """Retorna None quando a identidade não informa cargos efetivos."""
     assert AuthService._obter_cargo_autorizado(()) is None
+
+
+def test_obter_cargo_autorizado_ignora_flag_desligada() -> None:
+    """Cargo cadastrado sem permissão de login não autoriza a entrada."""
+    CargoPermitido.objects.create(
+        codigo_cargo=8800301,
+        descricao_cargo="SEM LOGIN",
+        eh_cargo_permitido_para_login=False,
+    )
+
+    assert (
+        AuthService._obter_cargo_autorizado(
+            (CargoCoresso(8800301, "SEM LOGIN"),)
+        )
+        is None
+    )
+
+
+def test_obter_cargo_autorizado_escolhe_o_primeiro_com_flag() -> None:
+    """Entre os cargos efetivos, vale o primeiro com permissão de login."""
+    CargoPermitido.objects.create(
+        codigo_cargo=8800302,
+        descricao_cargo="SEM LOGIN",
+        eh_cargo_permitido_para_login=False,
+    )
+    permitido = CargoPermitido.objects.create(
+        codigo_cargo=8800303,
+        descricao_cargo="COM LOGIN",
+    )
+    cargos = (
+        CargoCoresso(8800302, "SEM LOGIN"),
+        CargoCoresso(8800303, "COM LOGIN"),
+    )
+
+    assert AuthService._obter_cargo_autorizado(cargos) == permitido
 
 
 @pytest.mark.parametrize("origem_permissao", ["grupo", "individual"])

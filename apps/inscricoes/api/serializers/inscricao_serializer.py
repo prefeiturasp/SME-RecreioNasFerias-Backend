@@ -8,7 +8,9 @@ from apps.edicoes.api.serializers.edicao_serializer import (
 )
 from apps.inscricoes.constants import Deficiencias, ProblemasSaude
 from apps.inscricoes.models import Inscricao
-from apps.inscricoes.validators import calcular_idade_em_anos_meses_dias
+from apps.inscricoes.validators import (
+    calcular_idade_em_anos_meses_dias,
+)
 from apps.polos.api.serializers.polo_serializer import PoloResumoSerializer
 from apps.polos.models import Polo
 
@@ -58,6 +60,9 @@ class InscricaoCadastroSerializer(serializers.ModelSerializer):
     autoriza_uso_piscina = serializers.BooleanField(
         allow_null=True, required=False
     )
+    responsavel_legal_realiza_inscricao = serializers.BooleanField(
+        allow_null=True, required=False
+    )
 
     class Meta:
         """Configuração do contrato do formulário de inscrições."""
@@ -80,6 +85,9 @@ class InscricaoCadastroSerializer(serializers.ModelSerializer):
             "idade",
             "responsavel_nome",
             "responsavel_nome_social",
+            "responsavel_legal_realiza_inscricao",
+            "responsavel_pela_inscricao_nome",
+            "responsavel_pela_inscricao_cpf",
             "cep",
             "tipo_logradouro",
             "logradouro",
@@ -118,6 +126,7 @@ class InscricaoCadastroSerializer(serializers.ModelSerializer):
             "pode_ir_embora_sozinho",
             "responsavel_retirada",
             "autoriza_uso_piscina",
+            "aceitou_termo_lgpd",
         )
         read_only_fields = (
             "uuid",

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+
+from django.conf import settings
 from dataclasses import dataclass
 
 from django.contrib.auth.models import Group
@@ -19,7 +22,9 @@ from apps.core.validators import (
 )
 from apps.integracoes.eol.adapter import EolAdapter
 from apps.integracoes.eol.port import EolPort, ServidorEol
+from apps.core.services.envia_email_service import EnviaEmailService
 
+logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class ServidorConsultado:
@@ -109,6 +114,10 @@ class UsuarioService:
         validar_servidor_nao_cadastrado(rf_informado)
         consulta = self.consultar_por_rf(rf_informado)
 
+        if consulta.email == '' or consulta.email is None:
+            logger.error("O servidor não possui e-mail cadastrado.")
+            raise ValidationError({"email": "O servidor não possui e-mail cadastrado."})
+
         usuario = Usuario(
             username=rf_informado,
             rf=rf_informado,
@@ -116,16 +125,46 @@ class UsuarioService:
             email=consulta.email,
             cpf=consulta.cpf,
             unidade_lotacao=consulta.unidade_lotacao,
-            cargo_permitido=self._obter_cargo_permitido(consulta.codigo_cargo),
+            cargo_permitido=self._obter_cargo_permitido(
+                consulta.codigo_cargo,
+                consulta.descricao_cargo,
+            ),
             is_active=True,
         )
         usuario.set_unusable_password()
+
         try:
             with transaction.atomic():
                 usuario.save()
                 usuario.groups.add(grupo)
+
         except IntegrityError as exc:
             raise ValidationError({"rf": MENSAGEM_SERVIDOR_DUPLICADO}) from exc
+
+        link_acesso = f"{settings.FRONTEND_URL}"
+        logger.info(f"Link de acesso gerado: {link_acesso}")
+
+        try:
+            EnviaEmailService.enviar(
+                destinatario=usuario.email,
+                assunto=(
+                    "Acesso concedido ao sistema Recreio nas Férias"
+                ),
+                template_html=(
+                    "emails/acesso_concedido.html"
+                ),
+                contexto={
+                    "nome_servidor": usuario.nome_completo,
+                    "link_acesso": link_acesso,
+                },
+            )
+        except Exception:
+            logger.exception(
+                "Falha ao enviar e-mail de acesso para o usuário %s; "
+                "Porém o cadastro foi realizado.",
+                usuario.pk,
+            )
+
         return (
             Usuario.objects.select_related("cargo_permitido")
             .prefetch_related("groups")
@@ -152,8 +191,16 @@ class UsuarioService:
     @staticmethod
     def _obter_cargo_permitido(
         codigo_cargo: int | None,
+        descricao_cargo: str | None = None,
     ) -> CargoPermitido | None:
-        """Liga o cargo somente quando ele já está na whitelist local."""
+        """Devolve o cargo local; código novo entra sem permissão de login."""
         if not codigo_cargo:
             return None
-        return CargoPermitido.objects.filter(codigo_cargo=codigo_cargo).first()
+        cargo, _criado = CargoPermitido.objects.get_or_create(
+            codigo_cargo=codigo_cargo,
+            defaults={
+                "descricao_cargo": descricao_cargo or "",
+                "eh_cargo_permitido_para_login": False,
+            },
+        )
+        return cargo

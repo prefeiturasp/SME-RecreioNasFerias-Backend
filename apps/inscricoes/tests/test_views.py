@@ -27,9 +27,12 @@ from apps.inscricoes.exceptions import InscricaoExistenteError
 from apps.inscricoes.models import Inscricao
 from apps.inscricoes.services.inscricao_service import InscricaoService
 from apps.inscricoes.validators import (
+    MENSAGEM_ACEITE_LGPD_OBRIGATORIO,
     MENSAGEM_CPF_NAO_ENCONTRADO,
+    MENSAGEM_CPF_RESPONSAVEL_INSCRICAO,
     MENSAGEM_EOL_NAO_ENCONTRADO,
     MENSAGEM_INSCRICAO_EOL_EXISTENTE,
+    MENSAGEM_NOME_RESPONSAVEL_INSCRICAO,
 )
 from apps.integracoes.eol.exceptions import (
     EolConfigError,
@@ -72,6 +75,7 @@ def _payload(
         "pode_ir_embora_sozinho": False,
         "responsavel_retirada": "Responsável da API",
         "autoriza_uso_piscina": False,
+        "aceitou_termo_lgpd": True,
     }
 
 
@@ -112,6 +116,121 @@ def test_cria_e_recupera_inscricao_com_detalhes(
     }
 
 
+@pytest.mark.parametrize(
+    "tipo",
+    [TipoEstudante.ESTUDANTE_EXTERNO, TipoEstudante.ESTUDANTE_DA_REDE],
+)
+def test_envia_confirmacao_ao_criar_inscricao_completa(
+    cliente_autenticado,
+    polo_factory,
+    definicao_polo_factory,
+    edicao_factory,
+    django_capture_on_commit_callbacks,
+    mailoutbox,
+    tipo: TipoEstudante,
+) -> None:
+    polo = polo_factory()
+    edicao = edicao_factory(
+        inscricoes_inicio=date.today(), inscricoes_fim=date.today()
+    )
+    definicao_polo_factory(polo=polo, edicao=edicao, tipo="oficial")
+    payload = _payload(polo, tipo=tipo)
+    if tipo == TipoEstudante.ESTUDANTE_DA_REDE:
+        payload.update(
+            codigo_eol="6034178",
+            unidade_educacional_codigo_eol="094633",
+            unidade_educacional_tipo="EMEI",
+        )
+
+    with django_capture_on_commit_callbacks(execute=True):
+        criado = cliente_autenticado.post(URL, payload, format="json")
+        assert not mailoutbox
+
+    assert criado.status_code == status.HTTP_201_CREATED
+    assert criado.data["status"] == StatusInscricao.COMPLETA
+    assert len(mailoutbox) == 1
+    email = mailoutbox[0]
+    assert email.subject == "Inscrição Recreio nas Férias"
+    assert email.to == [payload["email"]]
+    assert "Olá, Responsável da API!" in email.body
+    assert "Participante da API" in email.body
+    assert edicao.nome in email.body
+    periodo = f"{edicao.data_inicio:%d/%m/%Y} a {edicao.data_fim:%d/%m/%Y}"
+    assert periodo in email.body
+    assert polo.nome_polo in email.body
+
+
+def test_envia_confirmacao_apenas_na_primeira_conclusao_do_rascunho(
+    cliente_autenticado,
+    polo_factory,
+    definicao_polo_factory,
+    edicao_factory,
+    django_capture_on_commit_callbacks,
+    mailoutbox,
+) -> None:
+    polo = polo_factory()
+    edicao = edicao_factory(
+        inscricoes_inicio=date.today(), inscricoes_fim=date.today()
+    )
+    definicao_polo_factory(polo=polo, edicao=edicao, tipo="oficial")
+    payload = _payload(polo)
+    sem_telefone = {"telefone_contato_1": ""}
+    telefone = {"telefone_contato_1": payload["telefone_contato_1"]}
+
+    with django_capture_on_commit_callbacks(execute=True):
+        criado = cliente_autenticado.post(
+            URL, {**payload, **sem_telefone}, format="json"
+        )
+
+    assert criado.status_code == status.HTTP_201_CREATED
+    assert criado.data["status"] == StatusInscricao.RASCUNHO
+    assert not mailoutbox
+
+    url = f"{URL}{criado.data['uuid']}/"
+    with django_capture_on_commit_callbacks(execute=True):
+        finalizada = cliente_autenticado.patch(url, telefone, format="json")
+
+    assert finalizada.status_code == status.HTTP_200_OK
+    assert finalizada.data["status"] == StatusInscricao.COMPLETA
+    assert len(mailoutbox) == 1
+
+    with django_capture_on_commit_callbacks(execute=True):
+        editada = cliente_autenticado.patch(
+            url, {"nome_participante": "Nome atualizado"}, format="json"
+        )
+        rascunho = cliente_autenticado.patch(url, sem_telefone, format="json")
+        concluida = cliente_autenticado.patch(url, telefone, format="json")
+
+    assert editada.data["status"] == StatusInscricao.COMPLETA
+    assert rascunho.data["status"] == StatusInscricao.RASCUNHO
+    assert concluida.data["status"] == StatusInscricao.COMPLETA
+    assert len(mailoutbox) == 1
+
+
+def test_api_rejeita_cadastro_sem_aceite_lgpd(
+    cliente_autenticado,
+    edicao_factory,
+) -> None:
+    """O aceite é obrigatório mesmo que os dados deixem a inscrição rascunho."""
+    edicao_factory(
+        inscricoes_inicio=date.today(),
+        inscricoes_fim=date.today(),
+    )
+    resposta = cliente_autenticado.post(
+        URL,
+        {
+            "tipo_estudante": TipoEstudante.ESTUDANTE_EXTERNO,
+            "grupo": GrupoInscricao.ONZE_A_14_ANOS,
+        },
+        format="json",
+    )
+
+    assert resposta.status_code == status.HTTP_400_BAD_REQUEST
+    assert resposta.data == {
+        "detalhe": MENSAGEM_ACEITE_LGPD_OBRIGATORIO,
+    }
+
+
 def test_lista_aplica_filtros_e_retorna_polo_nome(
     cliente_autenticado,
     inscricao_completa_factory,
@@ -142,6 +261,9 @@ def test_lista_aplica_filtros_e_retorna_polo_nome(
     assert "unidade_educacional" not in response.data[0]
     assert "unidade_educacional_codigo_eol" not in response.data[0]
     assert "unidade_educacional_tipo" not in response.data[0]
+    assert "responsavel_legal_realiza_inscricao" not in response.data[0]
+    assert "responsavel_pela_inscricao_nome" not in response.data[0]
+    assert "responsavel_pela_inscricao_cpf" not in response.data[0]
 
 
 @pytest.mark.parametrize(
@@ -332,6 +454,124 @@ def test_cria_e_recupera_informacoes_de_grupo(
     assert inscricao.responsavel_retirada == "Maria"
 
 
+def test_grava_detalha_e_omite_responsavel_pela_inscricao_na_listagem(
+    cliente_autenticado,
+    polo_factory,
+    definicao_polo_factory,
+    edicao_factory,
+) -> None:
+    """POST e PATCH gravam; o detalhe devolve e a lista não devolve."""
+    polo = polo_factory()
+    edicao = edicao_factory(
+        inscricoes_inicio=date.today(),
+        inscricoes_fim=date.today(),
+    )
+    definicao_polo_factory(polo=polo, edicao=edicao, tipo="oficial")
+    payload = _payload(polo)
+    payload.update(
+        {
+            "responsavel_legal_realiza_inscricao": False,
+            "responsavel_pela_inscricao_nome": "Tia Ana",
+            "responsavel_pela_inscricao_cpf": "12345678909",
+        }
+    )
+
+    criado = cliente_autenticado.post(URL, payload, format="json")
+    recuperado = cliente_autenticado.get(f"{URL}{criado.data['uuid']}/")
+    listagem = cliente_autenticado.get(URL, {"desabilita_paginacao": "true"})
+    atualizado = cliente_autenticado.patch(
+        f"{URL}{criado.data['uuid']}/",
+        {
+            "responsavel_legal_realiza_inscricao": True,
+            "responsavel_pela_inscricao_nome": "",
+            "responsavel_pela_inscricao_cpf": "",
+        },
+        format="json",
+    )
+
+    assert criado.status_code == status.HTTP_201_CREATED
+    assert criado.data["responsavel_legal_realiza_inscricao"] is False
+    assert criado.data["status"] == StatusInscricao.COMPLETA
+    assert recuperado.status_code == status.HTTP_200_OK
+    assert recuperado.data["responsavel_pela_inscricao_nome"] == "Tia Ana"
+    assert recuperado.data["responsavel_pela_inscricao_cpf"] == "12345678909"
+    assert "responsavel_legal_realiza_inscricao" not in listagem.data[0]
+    assert "responsavel_pela_inscricao_nome" not in listagem.data[0]
+    assert "responsavel_pela_inscricao_cpf" not in listagem.data[0]
+    assert atualizado.status_code == status.HTTP_200_OK
+    assert atualizado.data["responsavel_legal_realiza_inscricao"] is True
+    assert atualizado.data["responsavel_pela_inscricao_nome"] == ""
+    assert atualizado.data["responsavel_pela_inscricao_cpf"] == ""
+    inscricao = Inscricao.objects.get(uuid=criado.data["uuid"])
+    assert inscricao.responsavel_legal_realiza_inscricao is True
+    assert inscricao.responsavel_pela_inscricao_nome == ""
+    assert inscricao.responsavel_pela_inscricao_cpf == ""
+
+
+def test_resposta_sim_nao_exige_identificacao_extra(
+    cliente_autenticado,
+    polo_factory,
+    definicao_polo_factory,
+    edicao_factory,
+) -> None:
+    """Sim grava a inscrição completa sem nome e CPF extras."""
+    polo = polo_factory()
+    edicao = edicao_factory(
+        inscricoes_inicio=date.today(),
+        inscricoes_fim=date.today(),
+    )
+    definicao_polo_factory(polo=polo, edicao=edicao, tipo="oficial")
+    payload = _payload(polo)
+    payload["responsavel_legal_realiza_inscricao"] = True
+
+    criado = cliente_autenticado.post(URL, payload, format="json")
+
+    assert criado.status_code == status.HTTP_201_CREATED
+    assert criado.data["status"] == StatusInscricao.COMPLETA
+    assert criado.data["responsavel_legal_realiza_inscricao"] is True
+    assert criado.data["responsavel_pela_inscricao_nome"] == ""
+    assert criado.data["responsavel_pela_inscricao_cpf"] == ""
+
+
+@pytest.mark.parametrize(
+    ("nome", "cpf", "mensagem"),
+    [
+        ("", "12345678909", MENSAGEM_NOME_RESPONSAVEL_INSCRICAO),
+        ("Tia Ana", "   ", MENSAGEM_CPF_RESPONSAVEL_INSCRICAO),
+    ],
+)
+def test_recusa_terceiro_sem_nome_ou_cpf(
+    cliente_autenticado,
+    polo_factory,
+    definicao_polo_factory,
+    edicao_factory,
+    nome: str,
+    cpf: str,
+    mensagem: str,
+) -> None:
+    """Não sem nome ou sem CPF responde 400 e não grava."""
+    polo = polo_factory()
+    edicao = edicao_factory(
+        inscricoes_inicio=date.today(),
+        inscricoes_fim=date.today(),
+    )
+    definicao_polo_factory(polo=polo, edicao=edicao, tipo="oficial")
+    payload = _payload(polo)
+    payload.update(
+        {
+            "responsavel_legal_realiza_inscricao": False,
+            "responsavel_pela_inscricao_nome": nome,
+            "responsavel_pela_inscricao_cpf": cpf,
+        }
+    )
+
+    criado = cliente_autenticado.post(URL, payload, format="json")
+
+    assert criado.status_code == status.HTTP_400_BAD_REQUEST
+    assert criado.data == {"detalhe": mensagem}
+    assert Inscricao.objects.count() == 0
+
+
 def test_rede_sem_informacoes_de_grupo_permanece_rascunho(
     cliente_autenticado,
     polo_factory,
@@ -368,6 +608,63 @@ def test_rede_sem_informacoes_de_grupo_permanece_rascunho(
     assert atualizado.data["status"] == StatusInscricao.COMPLETA
 
 
+@pytest.mark.parametrize(
+    "tipo",
+    [TipoEstudante.ESTUDANTE_EXTERNO, TipoEstudante.ESTUDANTE_DA_REDE],
+)
+def test_valida_cpfs_iguais_apenas_para_estudante_externo(
+    cliente_autenticado,
+    polo_factory,
+    definicao_polo_factory,
+    edicao_factory,
+    tipo: TipoEstudante,
+) -> None:
+    polo = polo_factory()
+    edicao = edicao_factory(
+        inscricoes_inicio=date.today(), inscricoes_fim=date.today()
+    )
+    definicao_polo_factory(polo=polo, edicao=edicao, tipo="oficial")
+    payload = _payload(polo, tipo=tipo)
+    if tipo == TipoEstudante.ESTUDANTE_DA_REDE:
+        payload.update(
+            codigo_eol="6034178",
+            unidade_educacional_codigo_eol="094633",
+            unidade_educacional_tipo="EMEI",
+        )
+    cpf_igual = "123.123.123-12"
+    mensagem = (
+        "O CPF do responsável não pode ser igual ao CPF do estudante. "
+        "Verifique os dados informados."
+    )
+
+    if tipo == TipoEstudante.ESTUDANTE_EXTERNO:
+        recusada = cliente_autenticado.post(
+            URL, {**payload, "cpf": cpf_igual}, format="json"
+        )
+        assert recusada.status_code == status.HTTP_400_BAD_REQUEST
+        assert recusada.data["detalhe"] == mensagem
+
+    cpf_distinto = "52998224725"
+    criada = cliente_autenticado.post(
+        URL, {**payload, "cpf": cpf_distinto}, format="json"
+    )
+    assert criada.status_code == status.HTTP_201_CREATED
+    assert criada.data["status"] == StatusInscricao.COMPLETA
+
+    url = f"{URL}{criada.data['uuid']}/"
+    atualizada = cliente_autenticado.patch(
+        url, {"cpf": cpf_igual}, format="json"
+    )
+    cpf_salvo = Inscricao.objects.get(uuid=criada.data["uuid"]).cpf
+    if tipo == TipoEstudante.ESTUDANTE_EXTERNO:
+        assert atualizada.status_code == status.HTTP_400_BAD_REQUEST
+        assert atualizada.data["detalhe"] == mensagem
+        assert cpf_salvo == cpf_distinto
+    else:
+        assert atualizada.status_code == status.HTTP_200_OK
+        assert cpf_salvo == cpf_igual
+
+
 def test_cria_rascunho_atualiza_e_remove(
     cliente_autenticado,
     polo_factory,
@@ -383,6 +680,7 @@ def test_cria_rascunho_atualiza_e_remove(
             "tipo_estudante": TipoEstudante.ESTUDANTE_EXTERNO,
             "grupo": GrupoInscricao.ONZE_A_14_ANOS,
             "edicao": str(edicao.uuid),
+            "aceitou_termo_lgpd": True,
         },
         format="json",
     )
@@ -416,6 +714,28 @@ def test_cancela_e_reativa_inscricao(
     assert cancelada.data["status"] == StatusInscricao.CANCELADA
     assert reativada.status_code == status.HTTP_200_OK
     assert reativada.data["status"] == StatusInscricao.COMPLETA
+
+
+def test_historico_da_inscricao_retorna_resposta_paginada(
+    cliente_autenticado: APIClient,
+    inscricao_factory: Callable[..., Inscricao],
+) -> None:
+    """GET histórico usa o serviço, serializa os registros e pagina a resposta."""
+    inscricao = inscricao_factory(nome_participante="Participante do histórico")
+
+    response = cliente_autenticado.get(
+        f"{URL}{inscricao.uuid}/historico/",
+        {"page_size": 1},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["count"] == 1
+    assert len(response.data["results"]) == 1
+    registro = response.data["results"][0]
+    assert registro["tipo_operacao"] == "INCLUSAO"
+    assert registro["inscricao_uuid"] == str(inscricao.uuid)
+    assert registro["participante_nome"] == "Participante do histórico"
+    assert "alteracoes" in registro
 
 
 def test_lista_polos_elegiveis_com_e_sem_paginacao(

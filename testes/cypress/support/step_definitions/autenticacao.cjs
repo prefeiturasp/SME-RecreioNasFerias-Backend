@@ -1,6 +1,7 @@
+const { expectSeguro: expect, validarSeguro } = require('../utils/assertions.cjs')
 const { Given, When, Then } = require('@badeball/cypress-cucumber-preprocessor')
 
-// A assercao recebe somente um booleano para nao revelar o token em falhas.
+
 const validarToken = (token) => {
   expect(typeof token === 'string' && token.trim().length > 0, 'token de acesso foi informado').to.be.true
 }
@@ -30,7 +31,6 @@ const autenticarNaApi = () => {
 			login: usuario,
 			senha,
 		},
-		// O login envia credenciais e retorna token/cookie de sessao.
 		failOnStatusCode: false, log: false,
 	}).then((response) => {
 		validarStatusLogin(response, 200)
@@ -44,7 +44,7 @@ When('eu envio as credenciais para o login institucional', () => {
 })
 
 Then('a API deve responder com status 200', () => {
-	cy.get('@loginResponse', { log: false }).its('status').should('eq', 200)
+	cy.get('@loginResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200))
 })
 
 Then('a resposta deve conter um token JWT', () => {
@@ -104,7 +104,7 @@ When('eu envio a requisicao de logout institucional', () => {
 })
 
 Then('a API deve responder ao logout com status 204', () => {
-	cy.get('@logoutResponse', { log: false }).its('status').should('eq', 204)
+	cy.get('@logoutResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
 })
 
 When('eu envio a requisicao de logout sem token', () => {
@@ -129,11 +129,11 @@ When('eu envio a requisicao de logout com token invalido', () => {
 })
 
 Then('a API deve responder ao logout sem token com status 204', () => {
-	cy.get('@logoutErrorResponse', { log: false }).its('status').should('eq', 204)
+	cy.get('@logoutErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
 })
 
 Then('a API deve responder ao logout com token invalido com status 204', () => {
-	cy.get('@logoutErrorResponse', { log: false }).its('status').should('eq', 204)
+	cy.get('@logoutErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
 })
 
 Given('que o login institucional foi realizado para renovar o token', () => {
@@ -159,7 +159,7 @@ When('eu envio a requisicao de renovacao do token', () => {
 })
 
 Then('a API deve responder a renovacao com status 200', () => {
-	cy.get('@refreshResponse', { log: false }).its('status').should('eq', 200)
+	cy.get('@refreshResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200))
 })
 
 Then('a resposta da renovacao deve conter um novo token', () => {
@@ -167,7 +167,7 @@ Then('a resposta da renovacao deve conter um novo token', () => {
 })
 
 Then('a API deve responder a renovacao sem refresh token com status 400', () => {
-	cy.get('@refreshResponse', { log: false }).its('status').should('eq', 400)
+	cy.get('@refreshResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 400))
 })
 
 Given('que o login institucional foi realizado para verificar o token', () => {
@@ -199,11 +199,11 @@ When('eu envio um token invalido para verificacao', () => {
 })
 
 Then('a API deve responder a verificacao com status 200', () => {
-	cy.get('@verifyResponse', { log: false }).its('status').should('eq', 200)
+	cy.get('@verifyResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200))
 })
 
 Then('a API deve responder a verificacao com status 401', () => {
-	cy.get('@verifyResponse', { log: false }).its('status').should('eq', 401)
+	cy.get('@verifyResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 401))
 })
 
 Given('que o login institucional foi realizado', () => {
@@ -226,11 +226,11 @@ When('eu consulto meu perfil autenticado', () => {
 })
 
 Then('a API deve responder ao perfil com status 200', () => {
-	cy.get('@meResponse', { log: false }).its('status').should('eq', 200)
+	cy.get('@meResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200))
 })
 
 Then('a resposta do perfil deve conter os dados do usuario', () => {
-	cy.get('@meResponse', { log: false }).its('body').should('be.an', 'object').and('not.be.empty')
+	cy.get('@meResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.an', 'object')).should((valor) => validarSeguro(valor, 'not.be.empty'))
 })
 
 When('eu consulto meu perfil sem token', () => {
@@ -255,7 +255,7 @@ When('eu consulto meu perfil com token invalido', () => {
 })
 
 Then('a API deve responder ao perfil com status 401', () => {
-	cy.get('@meErrorResponse', { log: false }).its('status').should('eq', 401)
+	cy.get('@meErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 401))
 })
 
 exports.autenticarNaApi = autenticarNaApi
@@ -265,12 +265,12 @@ When('envio verificacao sem token no payload', () => cy.request({
   method: 'POST', url: Cypress.env('api_base_url').replace(/\/$/, '') + '/api/v1/auth/token/verify/',
   body: {}, failOnStatusCode: false, log: false,
 }).as('verifyResponse'))
-Then('a verificacao sem token deve retornar 400', () => cy.get('@verifyResponse', { log: false }).its('status').should('eq', 400))
+Then('a verificacao sem token deve retornar 400', () => cy.get('@verifyResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 400)))
 When('envio um refresh token invalido', () => {
   cy.clearCookies()
   return cy.request({ method: 'POST', url: Cypress.env('api_base_url').replace(/\/$/, '') + '/api/v1/auth/token/refresh/', body: { refresh: 'token-invalido' }, failOnStatusCode: false, log: false }).as('refreshResponse')
 })
-Then('o refresh invalido deve retornar 401', () => cy.get('@refreshResponse', { log: false }).its('status').should('eq', 401))
+Then('o refresh invalido deve retornar 401', () => cy.get('@refreshResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 401)))
 Then('o token renovado deve permitir consultar meu perfil', () => cy.get('@refreshResponse', { log: false }).then(({ body }) => {
   validarToken(body.token)
   return cy.request({ url: Cypress.env('api_base_url').replace(/\/$/, '') + '/api/v1/auth/me/', headers: { Authorization: 'Bearer ' + body.token }, failOnStatusCode: false, log: false }).then((res) => {

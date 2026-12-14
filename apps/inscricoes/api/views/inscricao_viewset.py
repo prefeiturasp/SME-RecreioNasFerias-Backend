@@ -20,14 +20,15 @@ from rest_framework.response import Response
 from apps.core.utils.paginacao_customizada import PaginacaoCustomizada
 from apps.inscricoes.exceptions import InscricaoExistenteError
 from apps.inscricoes.api.serializers import (
-    InscricaoDetalheSerializer,
+InscricaoDetalheSerializer,
     InscricaoCadastroSerializer,
+    InscricaoHistoricoSerializer,
     InscricaoListagemSerializer,
     ParticipanteRedeSerializer,
     PoloElegivelSerializer,
 )
 from apps.inscricoes.models import Inscricao
-from apps.inscricoes.permissions import PermissaoInscricaoParticipante
+from apps.inscricoes.permissions import PermissaoInscricaoParticipante, PermissaoVisualizarHistoricoInscricao
 from apps.inscricoes.services.inscricao_service import InscricaoService
 from apps.integracoes.eol.exceptions import (
     EolConfigError,
@@ -148,18 +149,21 @@ class InscricaoViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         """Cria a inscrição pelo serviço de domínio."""
         serializer.instance = self.service_class().criar(
-            **serializer.validated_data
+            usuario=self.request.user,
+            **serializer.validated_data,
         )
 
     def perform_update(self, serializer):
         """Atualiza a inscrição pelo serviço de domínio."""
         serializer.instance = self.service_class().atualizar(
-            serializer.instance, **serializer.validated_data
+            serializer.instance,
+            usuario=self.request.user,
+            **serializer.validated_data,
         )
 
     def perform_destroy(self, instance):
-        """Remove a inscrição."""
-        instance.delete()
+        """Remove a inscrição registrando o histórico de exclusão."""
+        self.service_class().excluir(instance, usuario=self.request.user)
 
     @extend_schema(
         summary="Cancela inscrição",
@@ -171,7 +175,7 @@ class InscricaoViewSet(viewsets.ModelViewSet):
     def cancelar(self, request, *args, **kwargs):
         """Executa o cancelamento manual da inscrição."""
         inscricao = self.get_object()
-        inscricao = self.service_class().cancelar(inscricao)
+        inscricao = self.service_class().cancelar(inscricao, usuario=request.user)
         return Response(InscricaoDetalheSerializer(inscricao).data)
 
     @extend_schema(
@@ -184,7 +188,7 @@ class InscricaoViewSet(viewsets.ModelViewSet):
     def reativar(self, request, *args, **kwargs):
         """Executa a reativação manual e recalcula o status."""
         inscricao = self.get_object()
-        inscricao = self.service_class().reativar(inscricao)
+        inscricao = self.service_class().reativar(inscricao, usuario=request.user)
         return Response(InscricaoDetalheSerializer(inscricao).data)
 
     @extend_schema(
@@ -413,3 +417,23 @@ class InscricaoViewSet(viewsets.ModelViewSet):
         from apps.core.utils.valores_choices import ValoresChoices
 
         return Response(ValoresChoices().get_values_inscricoes_choices())
+    
+    @extend_schema(
+        summary="Lista o histórico de alterações da inscrição",
+        responses=InscricaoHistoricoSerializer(many=True),
+        tags=["Inscrições"],
+    )
+    @action(detail=True, methods=["get"], url_path="historico", permission_classes=[PermissaoVisualizarHistoricoInscricao])
+    def historico(self, request, *args, **kwargs):
+        """Retorna o histórico consolidado da inscrição (inclusive se excluída)."""
+        registros = self.service_class().listar_historico_por_uuid(
+            self.kwargs["uuid"]
+        )
+        
+        # Paginação automática - validação centralizada em PaginacaoCustomizada
+        paginacao = PaginacaoCustomizada()
+        registros_paginados = paginacao.paginate_queryset(registros, request)
+
+        return paginacao.get_paginated_response(
+            InscricaoHistoricoSerializer(registros_paginados, many=True).data
+        )

@@ -1,10 +1,11 @@
+const { expectSeguro: expect, validarSeguro } = require('../utils/assertions.cjs')
 const { Given, When, Then, Before, After } = require('@badeball/cypress-cucumber-preprocessor')
 const { autenticarNaApi } = require('./autenticacao.cjs')
 const campos = require('../../fixtures/inscricoes_campos.json')
 const inexistente = '00000000-0000-0000-0000-000000000000'
 let estado
 Before({ tags: '@inscricoes' }, () => { estado = { criadas: [], respostas: [] } })
-// Nao imprime respostas com dados pessoais do participante consultado na EOL.
+
 const request = (method, path = '', options = {}, token = estado.token) => cy.request({
 	method, url: `${Cypress.env('api_base_url').replace(/\/$/, '')}/api/v1/inscricoes/${path}`,
 	failOnStatusCode: false, log: false,
@@ -62,7 +63,7 @@ Then('a alteracao da inscricao deve persistir preservando os demais campos', () 
 When('cancelo a inscricao exclusiva', () => resposta(request('POST', `${estado.uuid}/cancelar/`)))
 When('reativo a inscricao exclusiva', () => resposta(request('POST', `${estado.uuid}/reativar/`)))
 Then('a inscricao deve estar persistida com status {string}', (esperado) => {
-	cy.get('@inscricaoResponse', { log: false }).its('body.status', { log: false }).should('eq', esperado)
+	cy.get('@inscricaoResponse', { log: false }).its('body.status', { log: false }).should((valor) => validarSeguro(valor, 'eq', esperado))
 	return request('GET', `${estado.uuid}/`).then((res) => {
 		status(res, 200)
 		contrato(res.body, 'InscricaoDetalhe')
@@ -72,7 +73,7 @@ Then('a inscricao deve estar persistida com status {string}', (esperado) => {
 })
 When('excluo a inscricao exclusiva', () => resposta(request('DELETE', `${estado.uuid}/`)))
 Then('a inscricao excluida deve ser informada como nao encontrada', () => {
-	cy.get('@inscricaoResponse', { log: false }).its('body', { log: false }).should('be.empty')
+	cy.get('@inscricaoResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.empty'))
 	return request('GET', `${estado.uuid}/`).then((res) => {
 		status(res, 400)
 		expect(res.body).to.deep.eq({ detalhe: 'Inscrição não encontrada.' })
@@ -131,7 +132,7 @@ Then('as operacoes de inscricao devem retornar 400 e preservar os dados', () => 
 		expect(res.body).to.deep.eq(estado.original)
 	})
 })
-Then('a resposta deve indicar inscricao nao encontrada', () => cy.get('@inscricaoResponse', { log: false }).its('body', { log: false }).should('deep.eq', { detalhe: 'Inscrição não encontrada.' }))
+Then('a resposta deve indicar inscricao nao encontrada', () => cy.get('@inscricaoResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'deep.eq', { detalhe: 'Inscrição não encontrada.' })))
 
 When('consulto os polos de inscricoes {string} sem paginacao', (nome) => resposta(request('GET', rota(nome), { qs: { desabilita_paginacao: true } })))
 Then('os polos de inscricoes devem ser retornados sem paginacao', () => cy.get('@inscricaoResponse', { log: false }).then(({ body }) => {

@@ -8,6 +8,7 @@ from datetime import date
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
+from apps.core.utils.cpf import cpfs_sao_iguais
 from apps.definicoes_polos.constants import TipoPolo
 from apps.definicoes_polos.models import DefinicaoPolo
 from apps.inscricoes.constants import GrupoInscricao, TipoEstudante
@@ -29,8 +30,21 @@ MENSAGEM_INSCRICAO_EOL_EXISTENTE = (
     "Já existe uma inscrição para este participante na edição vigente."
 )
 MENSAGEM_CPF_OBRIGATORIO = "Informe o CPF do responsável."
+MENSAGEM_CPFS_IGUAIS = (
+    "O CPF do responsável não pode ser igual ao CPF do estudante. "
+    "Verifique os dados informados."
+)
 MENSAGEM_CPF_NAO_ENCONTRADO = (
     "CPF não encontrado. Verifique o número digitado e tente novamente."
+)
+MENSAGEM_NOME_RESPONSAVEL_INSCRICAO = (
+    "Informe o nome do(a) responsável pela inscrição."
+)
+MENSAGEM_CPF_RESPONSAVEL_INSCRICAO = (
+    "Informe o CPF do(a) responsável pela inscrição."
+)
+MENSAGEM_ACEITE_LGPD_OBRIGATORIO = (
+    "É obrigatório aceitar o termo de consentimento LGPD."
 )
 
 CAMPOS_COMPLETUDE = (
@@ -64,7 +78,6 @@ CAMPOS_GRUPO_REDE = (
     "unidade_educacional_tipo",
     "pode_ir_embora_sozinho",
     "autoriza_uso_piscina",
-    "responsavel_retirada",
 )
 
 CAMPOS_GRUPO_EXTERNO = (
@@ -74,7 +87,6 @@ CAMPOS_GRUPO_EXTERNO = (
     "ano",
     "pode_ir_embora_sozinho",
     "autoriza_uso_piscina",
-    "responsavel_retirada",
 )
 
 
@@ -102,6 +114,10 @@ def inscricao_eh_completa(inscricao: object) -> bool:
     else:
         return False
     if not _preenchido(getattr(inscricao, campo_identificador, None)):
+        return False
+    if getattr(inscricao, "pode_ir_embora_sozinho", None) is not True and (
+        not _preenchido(getattr(inscricao, "responsavel_retirada", None))
+    ):
         return False
     return all(
         _preenchido(getattr(inscricao, campo, None)) for campo in campos_grupo
@@ -222,6 +238,21 @@ def validar_unicidade(inscricao: object) -> None:
         raise ValidationError(erros)
 
 
+def validar_cpfs_distintos(inscricao: object) -> None:
+    """Impede a conclusão de inscrição externa com CPFs iguais."""
+    if getattr(inscricao, "tipo_estudante", None) != (
+        TipoEstudante.ESTUDANTE_EXTERNO
+    ):
+        return
+
+    cpf = getattr(inscricao, "cpf", None)
+    cpf_participante = getattr(inscricao, "cpf_participante", None)
+    if cpfs_sao_iguais(cpf, cpf_participante) and inscricao_eh_completa(
+        inscricao
+    ):
+        raise ValidationError({"cpf": MENSAGEM_CPFS_IGUAIS})
+
+
 def validar_informacoes_de_saude(inscricao: object) -> None:
     """Valida as informações de saúde do participante."""
     possui_deficiencia = getattr(inscricao, "possui_deficiencia", True)
@@ -292,6 +323,37 @@ def validar_informacoes_de_saude(inscricao: object) -> None:
         if invalida:
             raise ValidationError({campo: mensagem})
 
+def validar_aceite_lgpd(inscricao: object) -> None:
+    """Valida se o termo de LGPD foi aceito."""
+    aceitou_termo_lgpd = getattr(inscricao, "aceitou_termo_lgpd", False)
+    if not aceitou_termo_lgpd:
+        raise ValidationError(
+            {"aceitou_termo_lgpd": MENSAGEM_ACEITE_LGPD_OBRIGATORIO}
+        )
+
+
+def validar_responsavel_pela_inscricao(inscricao: object) -> None:
+    """Exige nome e CPF quando o responsável legal não faz a inscrição."""
+    realiza = getattr(inscricao, "responsavel_legal_realiza_inscricao", None)
+    if realiza is not False:
+        return
+
+    erros: dict[str, str] = {}
+    if not _preenchido(
+        getattr(inscricao, "responsavel_pela_inscricao_nome", "")
+    ):
+        erros["responsavel_pela_inscricao_nome"] = (
+            MENSAGEM_NOME_RESPONSAVEL_INSCRICAO
+        )
+    if not _preenchido(
+        getattr(inscricao, "responsavel_pela_inscricao_cpf", "")
+    ):
+        erros["responsavel_pela_inscricao_cpf"] = (
+            MENSAGEM_CPF_RESPONSAVEL_INSCRICAO
+        )
+    if erros:
+        raise ValidationError(erros)
+
 
 def validar_inscricao(inscricao: object) -> None:
     """Executa todas as validações de domínio da inscrição."""
@@ -300,7 +362,10 @@ def validar_inscricao(inscricao: object) -> None:
         validar_tipo_e_grupo,
         validar_polo_e_dre,
         validar_unicidade,
+        validar_cpfs_distintos,
         validar_informacoes_de_saude,
+        validar_responsavel_pela_inscricao,
+        validar_aceite_lgpd,
     ):
         try:
             validador(inscricao)

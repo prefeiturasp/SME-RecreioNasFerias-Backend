@@ -1,3 +1,4 @@
+const { expectSeguro: expect, validarSeguro } = require('../utils/assertions.cjs')
 const { Given, When, Then } = require('@badeball/cypress-cucumber-preprocessor')
 const { autenticarNaApi } = require('./autenticacao.cjs')
 
@@ -33,7 +34,7 @@ const criarPoloExclusivo = (token) => {
 			failOnStatusCode: false, log: false,
 		})
 		.then((response) => {
-			expect(response.status, JSON.stringify(response.body)).to.eq(201)
+			expect(response.status, 'HTTP esperado: 201').to.eq(201)
 			return response.body
 		})
 }
@@ -61,7 +62,7 @@ const buscarPolo = (alias = 'poloAtual') => {
 		}).then((response) => {
 			expect(response.status).to.eq(200)
 			expect(response.body.results, 'polos da pagina').to.be.an('array').and.not.be.empty
-			cy.wrap(response.body.results[0]).as(alias)
+			cy.wrap(response.body.results[0], { log: false }).as(alias)
 		})
 	})
 }
@@ -87,13 +88,13 @@ When('eu consulto a lista de polos sem token', () => {
 	}).as('polosErrorResponse')
 })
 
-Then('a API deve responder a lista de polos com status 200', () => cy.get('@polosResponse', { log: false }).its('status').should('eq', 200))
+Then('a API deve responder a lista de polos com status 200', () => cy.get('@polosResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200)))
 Then('a resposta deve conter uma lista de polos', () => {
-	cy.get('@polosResponse', { log: false }).its('body').should('include.all.keys', ['count', 'next', 'previous', 'results'])
-	cy.get('@polosResponse', { log: false }).its('body.count').should('be.a', 'number').and('be.at.least', 0)
-	cy.get('@polosResponse', { log: false }).its('body.results').should('be.an', 'array')
+	cy.get('@polosResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'include.all.keys', ['count', 'next', 'previous', 'results']))
+	cy.get('@polosResponse', { log: false }).its('body.count', { log: false }).should((valor) => validarSeguro(valor, 'be.a', 'number')).should((valor) => validarSeguro(valor, 'be.at.least', 0))
+	cy.get('@polosResponse', { log: false }).its('body.results', { log: false }).should((valor) => validarSeguro(valor, 'be.an', 'array'))
 })
-Then('a API deve responder a lista de polos com status 401', () => cy.get('@polosErrorResponse', { log: false }).its('status').should('eq', 401))
+Then('a API deve responder a lista de polos com status 401', () => cy.get('@polosErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 401)))
 
 Given('que o login institucional foi realizado para consultar um polo', () => autenticarPara('consultar um polo'))
 Given('existe um polo cadastrado', () => buscarPolo('poloUuid'))
@@ -119,9 +120,9 @@ When('eu consulto um polo pelo UUID sem token', () => {
 	}).as('poloErrorResponse')
 })
 
-Then('a API deve responder ao detalhe do polo com status 200', () => cy.get('@poloResponse', { log: false }).its('status').should('eq', 200))
-Then('a resposta deve conter os dados principais do polo', () => cy.get('@poloResponse', { log: false }).its('body').should('include.all.keys', ['uuid', 'codigo_eol', 'nome_polo', 'nome_osc', 'dre_nome', 'dre_codigo_eol', 'tipo_ue', 'quantidade_maxima_alunos']))
-Then('a API deve responder ao detalhe do polo com status 401', () => cy.get('@poloErrorResponse', { log: false }).its('status').should('eq', 401))
+Then('a API deve responder ao detalhe do polo com status 200', () => cy.get('@poloResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200)))
+Then('a resposta deve conter os dados principais do polo', () => cy.get('@poloResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'include.all.keys', ['uuid', 'codigo_eol', 'nome_polo', 'nome_osc', 'dre_nome', 'dre_codigo_eol', 'tipo_ue', 'quantidade_maxima_alunos'])))
+Then('a API deve responder ao detalhe do polo com status 401', () => cy.get('@poloErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 401)))
 
 Given('que o login institucional foi realizado para criar polo', () => {
 	autenticarNaApi().then(({ body }) => body.token).as('authToken')
@@ -153,16 +154,16 @@ When('eu envio um payload invalido para criar polo', () => {
 
 Then('a API deve responder a criacao de polo com status 201', () => {
 	cy.get('@criacaoPoloResponse', { log: false }).then((response) => {
-		expect(response.status, JSON.stringify(response.body)).to.eq(201)
+		expect(response.status, 'HTTP esperado: 201').to.eq(201)
 	})
 })
 
 Then('a resposta deve conter os dados do polo criado', () => {
-	cy.get('@criacaoPoloResponse', { log: false }).its('body').should('include.all.keys', ['uuid', 'codigo_eol', 'nome_polo', 'nome_osc', 'dre_nome', 'dre_codigo_eol', 'tipo_ue', 'quantidade_maxima_alunos'])
+	cy.get('@criacaoPoloResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'include.all.keys', ['uuid', 'codigo_eol', 'nome_polo', 'nome_osc', 'dre_nome', 'dre_codigo_eol', 'tipo_ue', 'quantidade_maxima_alunos']))
 })
 
 Then('a API deve responder a criacao de polo com status 400', () => {
-	cy.get('@criacaoPoloErrorResponse', { log: false }).its('status').should('eq', 400)
+	cy.get('@criacaoPoloErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 400))
 })
 
 Given('que o login institucional foi realizado para atualizar polo', () => autenticarPara('atualizar polo'))
@@ -212,22 +213,22 @@ When('eu envio um payload invalido para atualizar polo', () => {
 
 Then('a API deve responder a atualizacao de polo com status 200', () => {
 	cy.get('@atualizacaoPoloResponse', { log: false }).then((response) => {
-		expect(response.status, JSON.stringify(response.body)).to.eq(200)
+		expect(response.status, 'HTTP esperado: 200').to.eq(200)
 	})
 })
 Then('a resposta deve conter os dados atualizados do polo', () => {
-	cy.get('@atualizacaoPoloResponse', { log: false }).its('body').should('include.all.keys', ['uuid', 'codigo_eol', 'nome_polo', 'nome_osc', 'dre_nome', 'dre_codigo_eol', 'tipo_ue', 'quantidade_maxima_alunos'])
+	cy.get('@atualizacaoPoloResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'include.all.keys', ['uuid', 'codigo_eol', 'nome_polo', 'nome_osc', 'dre_nome', 'dre_codigo_eol', 'tipo_ue', 'quantidade_maxima_alunos']))
 	cy.get('@authToken', { log: false }).then((token) => {
 		cy.get('@poloAtual', { log: false }).then((polo) => {
-			excluirPoloExclusivo(token, polo.uuid).its('status').should('eq', 204)
+			excluirPoloExclusivo(token, polo.uuid).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
 		})
 	})
 })
 Then('a API deve responder a atualizacao de polo com status 400', () => {
-	cy.get('@atualizacaoPoloErrorResponse', { log: false }).its('status').should('eq', 400)
+	cy.get('@atualizacaoPoloErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 400))
 	cy.get('@authToken', { log: false }).then((token) => {
 		cy.get('@poloAtual', { log: false }).then((polo) => {
-			excluirPoloExclusivo(token, polo.uuid).its('status').should('eq', 204)
+			excluirPoloExclusivo(token, polo.uuid).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
 		})
 	})
 })
@@ -269,22 +270,22 @@ When('eu envio um payload invalido para atualizar polo parcialmente', () => {
 
 Then('a API deve responder a atualizacao parcial de polo com status 200', () => {
 	cy.get('@atualizacaoPoloParcialResponse', { log: false }).then((response) => {
-		expect(response.status, JSON.stringify(response.body)).to.eq(200)
+		expect(response.status, 'HTTP esperado: 200').to.eq(200)
 	})
 })
 Then('a resposta deve conter os dados do polo atualizado parcialmente', () => {
-	cy.get('@atualizacaoPoloParcialResponse', { log: false }).its('body').should('include.all.keys', ['uuid', 'codigo_eol', 'nome_polo', 'nome_osc', 'dre_nome', 'dre_codigo_eol', 'tipo_ue', 'quantidade_maxima_alunos'])
+	cy.get('@atualizacaoPoloParcialResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'include.all.keys', ['uuid', 'codigo_eol', 'nome_polo', 'nome_osc', 'dre_nome', 'dre_codigo_eol', 'tipo_ue', 'quantidade_maxima_alunos']))
 	cy.get('@authToken', { log: false }).then((token) => {
 		cy.get('@poloParcial', { log: false }).then((polo) => {
-			excluirPoloExclusivo(token, polo.uuid).its('status').should('eq', 204)
+			excluirPoloExclusivo(token, polo.uuid).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
 		})
 	})
 })
 Then('a API deve responder a atualizacao parcial de polo com status 400', () => {
-	cy.get('@atualizacaoPoloParcialErrorResponse', { log: false }).its('status').should('eq', 400)
+	cy.get('@atualizacaoPoloParcialErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 400))
 	cy.get('@authToken', { log: false }).then((token) => {
 		cy.get('@poloParcial', { log: false }).then((polo) => {
-			excluirPoloExclusivo(token, polo.uuid).its('status').should('eq', 204)
+			excluirPoloExclusivo(token, polo.uuid).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
 		})
 	})
 })
@@ -300,8 +301,8 @@ Given('um polo exclusivo foi criado para exclusao', () => {
 			body: obterPoloPayload(),
 			failOnStatusCode: false, log: false,
 		}).then((response) => {
-			expect(response.status, JSON.stringify(response.body)).to.eq(201)
-			cy.wrap(response.body.uuid).as('poloExclusaoUuid')
+			expect(response.status, 'HTTP esperado: 201').to.eq(201)
+			cy.wrap(response.body.uuid, { log: false }).as('poloExclusaoUuid')
 		})
 	})
 })
@@ -320,8 +321,8 @@ When('eu excluo o polo pelo UUID', () => {
 })
 
 Then('a API deve responder a exclusao de polo com status 204', () => {
-	cy.get('@exclusaoPoloResponse', { log: false }).its('status').should('eq', 204)
-	cy.get('@exclusaoPoloResponse', { log: false }).its('body').should('be.empty')
+	cy.get('@exclusaoPoloResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 204))
+	cy.get('@exclusaoPoloResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.empty'))
 })
 
 Given('que o login institucional foi realizado para consultar DREs', () => autenticarPara('consultar DREs'))
@@ -346,9 +347,9 @@ When('eu consulto a lista de DREs sem token', () =>
 		})
 		.as('dresErrorResponse'),
 )
-Then('a API deve responder a lista de DREs com status 200', () => cy.get('@dresResponse', { log: false }).its('status').should('eq', 200))
-Then('a resposta deve conter uma lista de DREs', () => cy.get('@dresResponse', { log: false }).its('body').should('be.an', 'array'))
-Then('a API deve responder a lista de DREs com status 401', () => cy.get('@dresErrorResponse', { log: false }).its('status').should('eq', 401))
+Then('a API deve responder a lista de DREs com status 200', () => cy.get('@dresResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200)))
+Then('a resposta deve conter uma lista de DREs', () => cy.get('@dresResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.an', 'array')))
+Then('a API deve responder a lista de DREs com status 401', () => cy.get('@dresErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 401)))
 
 Given('que o login institucional foi realizado para consultar tipos de escola', () => autenticarPara('consultar tipos de escola'))
 When('eu consulto a lista de tipos de escola', () => {
@@ -372,8 +373,8 @@ When('eu consulto a lista de tipos de escola sem token', () =>
 		})
 		.as('tiposEscolaErrorResponse'),
 )
-Then('a API deve responder a lista de tipos de escola com status 200', () => cy.get('@tiposEscolaResponse', { log: false }).its('status').should('eq', 200))
-Then('a resposta deve conter uma lista de tipos de escola', () => cy.get('@tiposEscolaResponse', { log: false }).its('body').should('be.an', 'array'))
-Then('a API deve responder a lista de tipos de escola com status 401', () => cy.get('@tiposEscolaErrorResponse', { log: false }).its('status').should('eq', 401))
+Then('a API deve responder a lista de tipos de escola com status 200', () => cy.get('@tiposEscolaResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 200)))
+Then('a resposta deve conter uma lista de tipos de escola', () => cy.get('@tiposEscolaResponse', { log: false }).its('body', { log: false }).should((valor) => validarSeguro(valor, 'be.an', 'array')))
+Then('a API deve responder a lista de tipos de escola com status 401', () => cy.get('@tiposEscolaErrorResponse', { log: false }).its('status', { log: false }).should((valor) => validarSeguro(valor, 'eq', 401)))
 
 

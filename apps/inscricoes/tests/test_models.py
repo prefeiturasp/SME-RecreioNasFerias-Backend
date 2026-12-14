@@ -51,6 +51,20 @@ def test_modelo_calcula_status_completo(inscricao_completa_factory) -> None:
     assert inscricao.status == StatusInscricao.COMPLETA
 
 
+@pytest.mark.parametrize(
+    ("sai_sozinho", "status"),
+    [(True, StatusInscricao.COMPLETA), (False, StatusInscricao.RASCUNHO)],
+)
+def test_status_sem_responsavel_pela_retirada(
+    inscricao_completa_factory, sai_sozinho: bool, status: StatusInscricao
+) -> None:
+    inscricao = inscricao_completa_factory(
+        pode_ir_embora_sozinho=sai_sozinho, responsavel_retirada=""
+    )
+
+    assert inscricao.status == status
+
+
 def test_modelo_reverte_status_ao_limpar_campo_obrigatorio(
     inscricao_completa_factory,
 ) -> None:
@@ -60,6 +74,17 @@ def test_modelo_reverte_status_ao_limpar_campo_obrigatorio(
     inscricao.save()
 
     assert inscricao.status == StatusInscricao.RASCUNHO
+
+
+def test_modelo_rejeita_rascunho_sem_aceite_lgpd(inscricao_factory) -> None:
+    """O aceite é obrigatório mesmo quando a inscrição permanece em rascunho."""
+    inscricao = inscricao_factory.build(aceitou_termo_lgpd=False)
+
+    with pytest.raises(ValidationError) as erro:
+        inscricao.save()
+
+    assert inscricao.status == StatusInscricao.RASCUNHO
+    assert "aceitou_termo_lgpd" in erro.value.message_dict
 
 
 def test_modelo_preserva_cancelamento_manual(
@@ -101,3 +126,38 @@ def test_modelo_rejeita_grupo_incompativel(inscricao_completa_factory) -> None:
             grupo=GrupoInscricao.BERCARIO_I,
             tipo_estudante=TipoEstudante.ESTUDANTE_EXTERNO,
         )
+
+
+def test_modelo_responsavel_pela_inscricao_nasce_nulo_e_vazio(
+    inscricao_factory,
+    inscricao_completa_factory,
+) -> None:
+    """A pergunta nasce nula e a identificação extra nasce vazia."""
+    inscricao = inscricao_factory()
+    pergunta = Inscricao._meta.get_field("responsavel_legal_realiza_inscricao")
+
+    assert pergunta.null is True
+    assert pergunta.default is None
+    assert inscricao.responsavel_legal_realiza_inscricao is None
+    assert inscricao.responsavel_pela_inscricao_nome == ""
+    assert inscricao.responsavel_pela_inscricao_cpf == ""
+
+    completa = inscricao_completa_factory()
+
+    assert completa.responsavel_legal_realiza_inscricao is None
+    assert completa.status == StatusInscricao.COMPLETA
+
+
+def test_modelo_rejeita_terceiro_sem_identificacao(
+    inscricao_factory,
+) -> None:
+    """Não sem nome ou CPF impede gravar a inscrição."""
+    with pytest.raises(ValidationError) as contexto:
+        inscricao_factory(
+            responsavel_legal_realiza_inscricao=False,
+            responsavel_pela_inscricao_nome="   ",
+            responsavel_pela_inscricao_cpf="",
+        )
+
+    assert "responsavel_pela_inscricao_nome" in contexto.value.message_dict
+    assert "responsavel_pela_inscricao_cpf" in contexto.value.message_dict
