@@ -78,7 +78,6 @@ CAMPOS_GRUPO_REDE = (
     "unidade_educacional_tipo",
     "pode_ir_embora_sozinho",
     "autoriza_uso_piscina",
-    "responsavel_retirada",
 )
 
 CAMPOS_GRUPO_EXTERNO = (
@@ -88,7 +87,6 @@ CAMPOS_GRUPO_EXTERNO = (
     "ano",
     "pode_ir_embora_sozinho",
     "autoriza_uso_piscina",
-    "responsavel_retirada",
 )
 
 
@@ -116,6 +114,10 @@ def inscricao_eh_completa(inscricao: object) -> bool:
     else:
         return False
     if not _preenchido(getattr(inscricao, campo_identificador, None)):
+        return False
+    if getattr(inscricao, "pode_ir_embora_sozinho", None) is not True and (
+        not _preenchido(getattr(inscricao, "responsavel_retirada", None))
+    ):
         return False
     return all(
         _preenchido(getattr(inscricao, campo, None)) for campo in campos_grupo

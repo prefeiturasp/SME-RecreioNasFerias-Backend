@@ -51,6 +51,20 @@ def test_modelo_calcula_status_completo(inscricao_completa_factory) -> None:
     assert inscricao.status == StatusInscricao.COMPLETA
 
 
+@pytest.mark.parametrize(
+    ("sai_sozinho", "status"),
+    [(True, StatusInscricao.COMPLETA), (False, StatusInscricao.RASCUNHO)],
+)
+def test_status_sem_responsavel_pela_retirada(
+    inscricao_completa_factory, sai_sozinho: bool, status: StatusInscricao
+) -> None:
+    inscricao = inscricao_completa_factory(
+        pode_ir_embora_sozinho=sai_sozinho, responsavel_retirada=""
+    )
+
+    assert inscricao.status == status
+
+
 def test_modelo_reverte_status_ao_limpar_campo_obrigatorio(
     inscricao_completa_factory,
 ) -> None:
