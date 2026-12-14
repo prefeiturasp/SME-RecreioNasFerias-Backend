@@ -116,6 +116,97 @@ def test_cria_e_recupera_inscricao_com_detalhes(
     }
 
 
+@pytest.mark.parametrize(
+    "tipo",
+    [TipoEstudante.ESTUDANTE_EXTERNO, TipoEstudante.ESTUDANTE_DA_REDE],
+)
+def test_envia_confirmacao_ao_criar_inscricao_completa(
+    cliente_autenticado,
+    polo_factory,
+    definicao_polo_factory,
+    edicao_factory,
+    django_capture_on_commit_callbacks,
+    mailoutbox,
+    tipo: TipoEstudante,
+) -> None:
+    polo = polo_factory()
+    edicao = edicao_factory(
+        inscricoes_inicio=date.today(), inscricoes_fim=date.today()
+    )
+    definicao_polo_factory(polo=polo, edicao=edicao, tipo="oficial")
+    payload = _payload(polo, tipo=tipo)
+    if tipo == TipoEstudante.ESTUDANTE_DA_REDE:
+        payload.update(
+            codigo_eol="6034178",
+            unidade_educacional_codigo_eol="094633",
+            unidade_educacional_tipo="EMEI",
+        )
+
+    with django_capture_on_commit_callbacks(execute=True):
+        criado = cliente_autenticado.post(URL, payload, format="json")
+        assert not mailoutbox
+
+    assert criado.status_code == status.HTTP_201_CREATED
+    assert criado.data["status"] == StatusInscricao.COMPLETA
+    assert len(mailoutbox) == 1
+    email = mailoutbox[0]
+    assert email.subject == "Inscrição Recreio nas Férias"
+    assert email.to == [payload["email"]]
+    assert "Olá, Responsável da API!" in email.body
+    assert "Participante da API" in email.body
+    assert edicao.nome in email.body
+    periodo = f"{edicao.data_inicio:%d/%m/%Y} a {edicao.data_fim:%d/%m/%Y}"
+    assert periodo in email.body
+    assert polo.nome_polo in email.body
+
+
+def test_envia_confirmacao_apenas_na_primeira_conclusao_do_rascunho(
+    cliente_autenticado,
+    polo_factory,
+    definicao_polo_factory,
+    edicao_factory,
+    django_capture_on_commit_callbacks,
+    mailoutbox,
+) -> None:
+    polo = polo_factory()
+    edicao = edicao_factory(
+        inscricoes_inicio=date.today(), inscricoes_fim=date.today()
+    )
+    definicao_polo_factory(polo=polo, edicao=edicao, tipo="oficial")
+    payload = _payload(polo)
+    sem_telefone = {"telefone_contato_1": ""}
+    telefone = {"telefone_contato_1": payload["telefone_contato_1"]}
+
+    with django_capture_on_commit_callbacks(execute=True):
+        criado = cliente_autenticado.post(
+            URL, {**payload, **sem_telefone}, format="json"
+        )
+
+    assert criado.status_code == status.HTTP_201_CREATED
+    assert criado.data["status"] == StatusInscricao.RASCUNHO
+    assert not mailoutbox
+
+    url = f"{URL}{criado.data['uuid']}/"
+    with django_capture_on_commit_callbacks(execute=True):
+        finalizada = cliente_autenticado.patch(url, telefone, format="json")
+
+    assert finalizada.status_code == status.HTTP_200_OK
+    assert finalizada.data["status"] == StatusInscricao.COMPLETA
+    assert len(mailoutbox) == 1
+
+    with django_capture_on_commit_callbacks(execute=True):
+        editada = cliente_autenticado.patch(
+            url, {"nome_participante": "Nome atualizado"}, format="json"
+        )
+        rascunho = cliente_autenticado.patch(url, sem_telefone, format="json")
+        concluida = cliente_autenticado.patch(url, telefone, format="json")
+
+    assert editada.data["status"] == StatusInscricao.COMPLETA
+    assert rascunho.data["status"] == StatusInscricao.RASCUNHO
+    assert concluida.data["status"] == StatusInscricao.COMPLETA
+    assert len(mailoutbox) == 1
+
+
 def test_api_rejeita_cadastro_sem_aceite_lgpd(
     cliente_autenticado,
     edicao_factory,
