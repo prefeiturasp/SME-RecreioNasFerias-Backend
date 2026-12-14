@@ -109,7 +109,7 @@ class AuthService:
     def _cargo_de_usuario_com_perfil(
         identidade: CoressoIdentity,
     ) -> CargoPermitido | None:
-        """Devolve o cargo local de quem já tem perfil do catálogo."""
+        """Devolve o cargo de quem tem perfil atribuído na inclusão."""
         usuario_model = get_user_model()
         usuario = (
             usuario_model.objects.select_related("cargo_permitido")
@@ -119,7 +119,11 @@ class AuthService:
         if usuario is None or usuario.cargo_permitido is None:
             return None
 
-        codigos_perfis = {str(perfil["codigo"]) for perfil in PERFIS}
+        codigos_perfis = {
+            str(perfil["codigo"])
+            for perfil in PERFIS
+            if str(perfil["codigo"]) != "USUARIO_UE"
+        }
         if not usuario.groups.filter(name__in=codigos_perfis).exists():
             return None
         return usuario.cargo_permitido
