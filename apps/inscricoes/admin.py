@@ -66,6 +66,7 @@ class InscricaoAdminForm(forms.ModelForm):
             "pode_ir_embora_sozinho",
             "responsavel_retirada",
             "autoriza_uso_piscina",
+            "aceitou_termo_lgpd",
         ]
 
 

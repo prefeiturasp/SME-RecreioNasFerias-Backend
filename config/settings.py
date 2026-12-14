@@ -104,6 +104,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     # 3rd
+    "auditlog",
     "corsheaders",
     "rest_framework",
     "drf_spectacular",

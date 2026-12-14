@@ -7,6 +7,7 @@ from rest_framework import serializers
 from apps.core.models import CargoPermitido, Usuario
 from apps.core.permission_catalog import PERFIS
 from apps.core.services.usuario_service import ServidorConsultado
+from apps.core.utils.cpf import anonimizar_cpf
 
 TIPOS_PERFIL = [
     (str(perfil["codigo"]), str(perfil["nome"])) for perfil in PERFIS
@@ -34,6 +35,13 @@ class UsuarioListagemSerializer(serializers.ModelSerializer):
         allow_null=True,
     )
     perfis = serializers.SerializerMethodField()
+    
+    cpf_anonimizado = serializers.SerializerMethodField()
+
+    @staticmethod
+    def get_cpf_anonimizado(usuario: Usuario) -> str:
+        """Retorna o CPF anonimizado do usuário."""
+        return anonimizar_cpf(usuario.cpf)
 
     @staticmethod
     def get_perfis(usuario: Usuario) -> list[dict[str, str]]:
@@ -61,6 +69,7 @@ class UsuarioListagemSerializer(serializers.ModelSerializer):
             "unidade_lotacao",
             "cargo",
             "perfis",
+            "cpf_anonimizado",
         )
         read_only_fields = fields
 

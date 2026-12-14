@@ -43,6 +43,9 @@ MENSAGEM_NOME_RESPONSAVEL_INSCRICAO = (
 MENSAGEM_CPF_RESPONSAVEL_INSCRICAO = (
     "Informe o CPF do(a) responsável pela inscrição."
 )
+MENSAGEM_ACEITE_LGPD_OBRIGATORIO = (
+    "É obrigatório aceitar o termo de consentimento LGPD."
+)
 
 CAMPOS_COMPLETUDE = (
     "tipo_estudante",
@@ -318,6 +321,14 @@ def validar_informacoes_de_saude(inscricao: object) -> None:
         if invalida:
             raise ValidationError({campo: mensagem})
 
+def validar_aceite_lgpd(inscricao: object) -> None:
+    """Valida se o termo de LGPD foi aceito."""
+    aceitou_termo_lgpd = getattr(inscricao, "aceitou_termo_lgpd", False)
+    if not aceitou_termo_lgpd:
+        raise ValidationError(
+            {"aceitou_termo_lgpd": MENSAGEM_ACEITE_LGPD_OBRIGATORIO}
+        )
+
 
 def validar_responsavel_pela_inscricao(inscricao: object) -> None:
     """Exige nome e CPF quando o responsável legal não faz a inscrição."""
@@ -352,6 +363,7 @@ def validar_inscricao(inscricao: object) -> None:
         validar_cpfs_distintos,
         validar_informacoes_de_saude,
         validar_responsavel_pela_inscricao,
+        validar_aceite_lgpd,
     ):
         try:
             validador(inscricao)

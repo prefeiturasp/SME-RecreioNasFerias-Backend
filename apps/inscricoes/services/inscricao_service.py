@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
+from auditlog.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
+from apps.core.constants import TipoOperacaoAuditoria
+from apps.core.services.auditoria_service import (
+    HistoricoAlteracoesService,
+    contexto_auditoria,
+)
 from apps.core.utils.cpf import formatar_cpf
 from apps.definicoes_polos.constants import TipoPolo
 from apps.edicoes.constants import StatusEdicao
@@ -32,9 +40,101 @@ from apps.polos.models import Polo
 class InscricaoService:
     """Orquestra cadastro, edição, cancelamento e consultas de inscrições."""
 
+    LABELS_HISTORICO_INSCRICAO: dict[str, str] = {
+        "uuid": "UUID",
+        "edicao": "Edição",
+        "polo": "Polo de inscrição",
+        "tipo_estudante": "Tipo de estudante",
+        "grupo": "Grupo",
+        "status": "Status",
+        "codigo_eol": "Código EOL",
+        "cpf": "CPF do responsável",
+        "cpf_participante": "CPF do participante",
+        "nome_participante": "Nome do participante",
+        "data_nascimento": "Data de nascimento",
+        "responsavel_nome": "Nome do responsável",
+        "responsavel_nome_social": "Nome social do responsável",
+        "cep": "CEP",
+        "tipo_logradouro": "Tipo de logradouro",
+        "logradouro": "Logradouro",
+        "numero": "Número",
+        "complemento": "Complemento",
+        "bairro": "Bairro",
+        "cidade": "Cidade",
+        "telefone_contato_1": "Telefone de contato 1",
+        "telefone_contato_2": "Telefone de contato 2",
+        "email": "E-mail",
+        "dre_codigo_eol": "Código EOL da DRE",
+        "dre_nome": "Nome da DRE",
+        "possui_deficiencia": "Possui deficiência?",
+        "deficiencias": "Possui deficiência(s)?",
+        "outra_deficiencia": "Especifique a outra deficiência",
+        "possui_problema_saude": "Possui problema de saúde?",
+        "problemas_saude": "Possui problema(s) de saúde?",
+        "outro_problema_saude": "Especifique o outro problema de saúde",
+        "usuario_medicacao_ou_tratamento_continuo": (
+            "Usuário de medicação ou tratamento contínuo?"
+        ),
+        "medicacao_ou_tratamento_continuo": "Medicação ou tratamento contínuo",
+        "possui_restricao_medicamento_pronto_atendimento": (
+            "Possui restrição de medicamento em pronto atendimento?"
+        ),
+        "restricao_medicamento_pronto_atendimento": (
+            "Especifique a restrição de medicamento em pronto atendimento"
+        ),
+        "possui_convenio_medico": "Possui convênio médico?",
+        "convenio_medico": "Especifique o convênio médico",
+        "tipo_escola": "Tipo de escola",
+        "unidade_educacional": "Unidade educacional do participante",
+        "unidade_educacional_codigo_eol": "Código EOL da unidade educacional",
+        "unidade_educacional_tipo": "Tipo da unidade educacional",
+        "nome_turma": "Turma",
+        "ano": "Ano",
+        "pode_ir_embora_sozinho": "Pode ir embora sozinho?",
+        "responsavel_retirada": "Responsável por retirar na saída",
+        "autoriza_uso_piscina": "Autoriza uso da piscina?",
+        "ativo": "Ativo",
+        "criado_em": "Criado em",
+        "atualizado_em": "Atualizado em",
+    }
+    
+    CAMPOS_IGNORADOS_HISTORICO_INSCRICAO: set[str] = {
+        "criado_em",
+        "atualizado_em",
+    }
+
     def __init__(self, eol: EolPort | None = None) -> None:
         """Inicializa o serviço adiando a criação da integração EOL."""
         self._eol = eol
+
+    def _extrair_snapshot_participante(self, inscricao: Inscricao) -> dict[str, Any]:
+        """Captura a identificação da inscrição e do participante no momento da ação."""
+        
+        codigo_eol = str(getattr(inscricao, "codigo_eol", "") or "").strip()
+        cpf_participante = str(
+            getattr(inscricao, "cpf_participante", "") or ""
+        ).strip()
+        # CPF do responsável pelo participante.
+        cpf = str(getattr(inscricao, "cpf", "") or "").strip()
+        if codigo_eol:
+            identificador = codigo_eol
+            identificador_tipo = "CODIGO_EOL"
+        elif cpf_participante:
+            identificador = cpf_participante
+            identificador_tipo = "CPF_PARTICIPANTE"
+        elif cpf:
+            identificador = cpf
+            identificador_tipo = "CPF_RESPONSAVEL"
+        else:
+            identificador = str(inscricao.uuid)
+            identificador_tipo = "INSCRICAO_UUID"
+        
+        return {
+            "inscricao_uuid": str(inscricao.uuid),
+            "participante_nome": inscricao.nome_participante or "",
+            "participante_identificador": identificador,
+            "participante_identificador_tipo": identificador_tipo,
+        }
 
     @property
     def eol(self) -> EolPort:
@@ -48,21 +148,7 @@ class InscricaoService:
         codigo_eol: str | None,
         inscricao_uuid: str | None = None,
     ) -> ParticipanteRedeEol:
-        """Consulta o participante da rede pelo código EOL.
-
-        Args:
-            codigo_eol: Código informado na busca. Vazio não chama a SME.
-            inscricao_uuid: Inscrição em edição. Não conta como duplicata.
-
-        Returns:
-            Participante enriquecido.
-
-        Raises:
-            ValidationError: Quando o código está vazio ou a SME devolve
-                lista vazia.
-            InscricaoExistenteError: Quando outra inscrição da edição
-                vigente já usa o código.
-        """
+        """Consulta o participante da rede pelo código EOL."""
         codigo = (codigo_eol or "").strip()
         if not codigo:
             raise ValidationError(
@@ -79,18 +165,7 @@ class InscricaoService:
         self,
         cpf: str | None,
     ) -> ParticipanteRedeEol:
-        """Consulta o participante da rede pelo CPF do responsável.
-
-        Args:
-            cpf: CPF informado na busca. Vazio não chama a SME.
-
-        Returns:
-            Participante enriquecido.
-
-        Raises:
-            ValidationError: Quando o CPF está vazio ou a SME devolve
-                lista vazia.
-        """
+        """Consulta o participante da rede pelo CPF do responsável."""
         documento = (cpf or "").strip()
         if not documento:
             raise ValidationError({"cpf": MENSAGEM_CPF_OBRIGATORIO})
@@ -130,11 +205,7 @@ class InscricaoService:
         return consulta
 
     def existe_inscricao_por_cpf_participante(self, cpf: str | None) -> bool:
-        """Verifica inscrição do CPF do participante na edição vigente.
-
-        Considera a edição ativa cuja data atual está entre o início das
-        inscrições e o fim da edição.
-        """
+        """Verifica inscrição do CPF do participante na edição vigente."""
         digitos = "".join(c for c in (cpf or "") if c.isdigit())
         if len(digitos) != 11:
             raise ValidationError({"cpf": "Informe um CPF válido."})
@@ -152,11 +223,7 @@ class InscricaoService:
         codigo_eol: str | None,
         inscricao_uuid: str | None = None,
     ) -> bool:
-        """Verifica o código EOL na edição vigente.
-
-        Considera a edição ativa cuja data atual está entre o início das
-        inscrições e o fim da edição. A inscrição em edição fica de fora.
-        """
+        """Verifica o código EOL na edição vigente."""
         valor = (codigo_eol or "").strip()
         if not valor:
             raise ValidationError(
@@ -180,8 +247,8 @@ class InscricaoService:
         )
 
     @transaction.atomic
-    def criar(self, **dados: Any) -> Inscricao:
-        """Cria inscrição vinculada à edição com inscrições abertas."""
+    def criar(self, usuario: Any = None, **dados: Any) -> Inscricao:
+        """Cria inscrição vinculada à edição com inscrições abertas e registra histórico."""
         dados.pop("status", None)
         dados.pop("edicao", None)
         edicao = EdicaoService.obter_vigente_para_inscricoes()
@@ -190,36 +257,87 @@ class InscricaoService:
                 {"edicao": "Não há edição com inscrições abertas."}
             )
         dados["edicao"] = edicao
-        return Inscricao.objects.create(**dados)
+
+        inscricao_obj = Inscricao(**dados)
+        snapshot = self._extrair_snapshot_participante(inscricao_obj)
+
+        with contexto_auditoria(
+            usuario=usuario,
+            tipo_operacao=TipoOperacaoAuditoria.INCLUSAO,
+            metadados_alvo=snapshot,
+        ):
+            inscricao_obj.save()
+
+        return inscricao_obj
 
     @transaction.atomic
-    def atualizar(self, inscricao: Inscricao, **dados: Any) -> Inscricao:
-        """Atualiza uma inscrição sem remover um cancelamento explícito."""
+    def atualizar(
+        self,
+        inscricao: Inscricao,
+        usuario: Any = None,
+        **dados: Any,
+    ) -> Inscricao:
+        """Atualiza uma inscrição, recalcula status se não cancelada e registra histórico."""
         dados.pop("uuid", None)
         dados.pop("status", None)
         dados.pop("ativo", None)
         dados.pop("edicao", None)
         inscricao.refresh_from_db()
+
         for campo, valor in dados.items():
             setattr(inscricao, campo, valor)
-        inscricao.save()
+
+        with contexto_auditoria(
+            usuario=usuario,
+            tipo_operacao=TipoOperacaoAuditoria.ALTERACAO,
+            metadados_alvo=self._extrair_snapshot_participante(inscricao),
+        ):
+            inscricao.save()
+
         return inscricao
 
     @transaction.atomic
-    def cancelar(self, inscricao: Inscricao) -> Inscricao:
-        """Cancela manualmente a inscrição."""
+    def cancelar(self, inscricao: Inscricao, usuario: Any = None) -> Inscricao:
+        """Cancela manualmente a inscrição e registra operação de cancelamento."""
         inscricao.refresh_from_db()
         inscricao.status = StatusInscricao.CANCELADA
-        inscricao.save(update_fields=("status", "atualizado_em"))
+
+        with contexto_auditoria(
+            usuario=usuario,
+            tipo_operacao=TipoOperacaoAuditoria.CANCELAMENTO,
+            metadados_alvo=self._extrair_snapshot_participante(inscricao),
+        ):
+            inscricao.save(update_fields=("status", "atualizado_em"))
+
         return inscricao
 
     @transaction.atomic
-    def reativar(self, inscricao: Inscricao) -> Inscricao:
-        """Reativa e recalcula o status com base nos dados atuais."""
+    def reativar(self, inscricao: Inscricao, usuario: Any = None) -> Inscricao:
+        """Reativa, recalcula o status no save() e registra operação de reativação."""
         inscricao.refresh_from_db()
         inscricao.status = StatusInscricao.RASCUNHO
-        inscricao.save()
+
+        with contexto_auditoria(
+            usuario=usuario,
+            tipo_operacao=TipoOperacaoAuditoria.REATIVACAO,
+            metadados_alvo=self._extrair_snapshot_participante(inscricao),
+        ):
+            inscricao.save()
+
         return inscricao
+
+    @transaction.atomic
+    def excluir(self, inscricao: Inscricao, usuario: Any = None) -> None:
+        """Remove a inscrição e registra operação de exclusão."""
+        inscricao.refresh_from_db()
+        snapshot = self._extrair_snapshot_participante(inscricao)
+
+        with contexto_auditoria(
+            usuario=usuario,
+            tipo_operacao=TipoOperacaoAuditoria.EXCLUSAO,
+            metadados_alvo=snapshot,
+        ):
+            inscricao.delete()
 
     def listar_polos_elegiveis(
         self, dre_codigo_eol: str | None = None
@@ -237,13 +355,59 @@ class InscricaoService:
         return consulta.order_by("nome_polo")
 
     def listar_polos_oficiais(self) -> QuerySet[Polo]:
-        """Lista polos que foram oficiais ao menos uma vez.
-
-        A consulta do gestor não restringe por período de inscrição, DRE
-        nem status do polo.
-        """
+        """Lista polos que foram oficiais ao menos uma vez."""
         return (
             Polo.objects.filter(definicoes__tipo=TipoPolo.OFICIAL)
             .distinct()
             .order_by("nome_polo")
         )
+        
+    def listar_historico(self, inscricao: Inscricao) -> list[dict[str, Any]]:
+        """Lista o histórico consolidado de alterações de uma inscrição existente."""
+        return HistoricoAlteracoesService.listar_por_objeto(
+            instancia=inscricao,
+            campos_ignorados=self.CAMPOS_IGNORADOS_HISTORICO_INSCRICAO,
+            labels_customizados=self.LABELS_HISTORICO_INSCRICAO,
+            metadados_alvo_fallback=self._extrair_snapshot_participante(inscricao),
+        )
+
+    def listar_historico_por_uuid(self, inscricao_uuid: Any) -> list[dict[str, Any]]:
+        """
+        Lista o histórico da inscrição pelo UUID mesmo se ela tiver sido excluída fisicamente.
+        Levanta ValidationError se não existir inscrição nem histórico para o UUID informado.
+        """
+        try:
+            uuid_normalizado = str(UUID(str(inscricao_uuid)))
+        except (ValueError, TypeError) as exc:
+            raise ValidationError({"uuid": "Inscrição não encontrada."}) from exc
+
+        inscricao_existente = (
+            Inscricao.objects.select_related("polo", "edicao")
+            .filter(uuid=uuid_normalizado)
+            .first()
+        )
+        if inscricao_existente is not None:
+            return self.listar_historico(inscricao_existente)
+
+        content_type = ContentType.objects.get_for_model(Inscricao)
+        entries = (
+            LogEntry.objects.filter(content_type=content_type)
+            .filter(
+                Q(additional_data__alvo__inscricao_uuid=uuid_normalizado)
+                | Q(serialized_data__icontains=uuid_normalizado)
+                | Q(changes__icontains=uuid_normalizado)
+            )
+            .select_related("actor")
+            .order_by("-timestamp", "-id")
+        )
+
+        if not entries.exists():
+            raise ValidationError({"uuid": "Inscrição não encontrada."})
+
+        return HistoricoAlteracoesService.formatar_entries(
+            entries=entries,
+            model_cls=Inscricao,
+            campos_ignorados=self.CAMPOS_IGNORADOS_HISTORICO_INSCRICAO,
+            labels_customizados=self.LABELS_HISTORICO_INSCRICAO,
+            metadados_alvo_fallback={"inscricao_uuid": uuid_normalizado},
+        )        

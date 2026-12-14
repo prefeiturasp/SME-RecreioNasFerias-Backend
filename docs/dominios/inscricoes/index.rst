@@ -12,6 +12,7 @@ Visão resumida
 - endpoint base: ``/api/v1/inscricoes/``
 - entidade principal: ``Inscricao``
 - serviço: ``InscricaoService``
+- histórico de alterações: ``GET /api/v1/inscricoes/<uuid>/historico/``
 - acesso: permissões RBAC por ação; Usuário UE pode criar, visualizar e editar
   inscrições de participantes
 - identificação pública: UUID
@@ -147,6 +148,12 @@ Contrato HTTP
 ``GET /api/v1/inscricoes/<uuid>/``
     Retorna o detalhe da inscrição, com nomes resumidos de polo e edição.
 
+``GET /api/v1/inscricoes/<uuid>/historico/``
+    Retorna o histórico paginado de alterações da inscrição. O endpoint exige
+    autenticação e associação ao perfil ``ADMINISTRADOR_COCEU`` ou
+    ``GESTOR_DICEU``. A consulta continua disponível depois da exclusão física
+    da inscrição, usando o UUID público registrado nos metadados do log.
+
 ``PUT`` e ``PATCH``
     Atualizam a inscrição por meio do ``InscricaoService``. Campos protegidos
     como UUID, status, ativo e edição não são aceitos como controle pelo
@@ -167,6 +174,36 @@ Contrato HTTP
 
 ``GET /api/v1/inscricoes/valores-choices/``
     Retorna listas com ``value`` e ``label`` para os choices do domínio.
+
+Formato do histórico
+--------------------
+
+O registro é produzido pelo ``django-auditlog`` e formatado pelos serviços
+compartilhados de ``apps/core``. O ``InscricaoService`` define os metadados do
+alvo antes de salvar uma nova inscrição e associa cada operação a um UUID de
+operação. São identificadas inclusões, alterações, cancelamentos, reativações
+e exclusões; cancelamento e reativação sem mudança efetiva não criam evento.
+Exclusões feitas fora do service também tentam recuperar os metadados do
+snapshot serializado pelo auditlog.
+
+Cada item contém a identificação da operação, tipo e label, data e hora,
+identificação do usuário e perfis, metadados da inscrição e a lista de campos
+alterados (campo, label, valor anterior e valor posterior). O serializer da
+inscrição aceita metadados do participante ausentes em logs antigos ou
+incompletos. O campo ``id`` do modelo e os timestamps ``criado_em`` e
+``atualizado_em`` são omitidos da lista exibida; os demais campos registrados,
+inclusive dados pessoais e de saúde, fazem parte do histórico retornado.
+
+Para preservar o texto visto no momento da alteração, labels de ``choices`` e
+valores de relacionamentos ForeignKey são armazenados em ``additional_data``
+do LogEntry. Na leitura, esses rótulos históricos são priorizados, com fallback
+para os labels atuais quando não houver snapshot.
+
+O ``django-auditlog`` é configurado em ``config/settings.py`` e a inscrição é
+registrada no ``ready()`` de ``InscricoesConfig``. O serviço compartilhado em
+``apps/core/services/auditoria_service.py`` enriquece os LogEntries e formata
+as alterações; ``apps/inscricoes/services/inscricao_service.py`` implementa a
+consulta específica por objeto ou UUID, inclusive após exclusão.
 
 Status e persistência
 ---------------------
@@ -191,10 +228,13 @@ Os testes ficam em ``apps/inscricoes/tests/``:
 - ``test_models.py`` — defaults, status, completude e representação;
 - ``test_serializers.py`` — contratos básicos, listagem, detalhe e polos;
 - ``test_services.py`` — criação, atualização, filtros, cancelamento,
-  reativação e polos elegíveis;
+  reativação, polos elegíveis e consultas ao histórico;
 - ``test_validators.py`` — completude, unicidade, DRE, polo e grupo/tipo;
-- ``test_views.py`` — autenticação, CRUD, filtros, actions, choices e
-  paginação.
+- ``test_views.py`` — autenticação, CRUD, filtros, actions, choices,
+  paginação, falhas EOL e resposta paginada do histórico;
+
+Os testes da infraestrutura compartilhada de auditoria ficam em
+``apps/core/tests/test_auditoria.py``.
 
 As factories e fixtures são compartilhadas em ``apps/factories.py`` e
 ``apps/conftest.py``. O domínio possui 100% de cobertura de statements e

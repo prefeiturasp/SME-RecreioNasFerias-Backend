@@ -27,6 +27,7 @@ from apps.inscricoes.exceptions import InscricaoExistenteError
 from apps.inscricoes.models import Inscricao
 from apps.inscricoes.services.inscricao_service import InscricaoService
 from apps.inscricoes.validators import (
+    MENSAGEM_ACEITE_LGPD_OBRIGATORIO,
     MENSAGEM_CPF_NAO_ENCONTRADO,
     MENSAGEM_CPF_RESPONSAVEL_INSCRICAO,
     MENSAGEM_EOL_NAO_ENCONTRADO,
@@ -74,6 +75,7 @@ def _payload(
         "pode_ir_embora_sozinho": False,
         "responsavel_retirada": "Responsável da API",
         "autoriza_uso_piscina": False,
+        "aceitou_termo_lgpd": True,
     }
 
 
@@ -111,6 +113,30 @@ def test_cria_e_recupera_inscricao_com_detalhes(
     assert recuperado.data["edicao"] == {
         "uuid": str(edicao.uuid),
         "nome": edicao.nome,
+    }
+
+
+def test_api_rejeita_cadastro_sem_aceite_lgpd(
+    cliente_autenticado,
+    edicao_factory,
+) -> None:
+    """O aceite é obrigatório mesmo que os dados deixem a inscrição rascunho."""
+    edicao_factory(
+        inscricoes_inicio=date.today(),
+        inscricoes_fim=date.today(),
+    )
+    resposta = cliente_autenticado.post(
+        URL,
+        {
+            "tipo_estudante": TipoEstudante.ESTUDANTE_EXTERNO,
+            "grupo": GrupoInscricao.ONZE_A_14_ANOS,
+        },
+        format="json",
+    )
+
+    assert resposta.status_code == status.HTTP_400_BAD_REQUEST
+    assert resposta.data == {
+        "detalhe": MENSAGEM_ACEITE_LGPD_OBRIGATORIO,
     }
 
 
@@ -563,6 +589,7 @@ def test_cria_rascunho_atualiza_e_remove(
             "tipo_estudante": TipoEstudante.ESTUDANTE_EXTERNO,
             "grupo": GrupoInscricao.ONZE_A_14_ANOS,
             "edicao": str(edicao.uuid),
+            "aceitou_termo_lgpd": True,
         },
         format="json",
     )
@@ -596,6 +623,28 @@ def test_cancela_e_reativa_inscricao(
     assert cancelada.data["status"] == StatusInscricao.CANCELADA
     assert reativada.status_code == status.HTTP_200_OK
     assert reativada.data["status"] == StatusInscricao.COMPLETA
+
+
+def test_historico_da_inscricao_retorna_resposta_paginada(
+    cliente_autenticado: APIClient,
+    inscricao_factory: Callable[..., Inscricao],
+) -> None:
+    """GET histórico usa o serviço, serializa os registros e pagina a resposta."""
+    inscricao = inscricao_factory(nome_participante="Participante do histórico")
+
+    response = cliente_autenticado.get(
+        f"{URL}{inscricao.uuid}/historico/",
+        {"page_size": 1},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["count"] == 1
+    assert len(response.data["results"]) == 1
+    registro = response.data["results"][0]
+    assert registro["tipo_operacao"] == "INCLUSAO"
+    assert registro["inscricao_uuid"] == str(inscricao.uuid)
+    assert registro["participante_nome"] == "Participante do histórico"
+    assert "alteracoes" in registro
 
 
 def test_lista_polos_elegiveis_com_e_sem_paginacao(

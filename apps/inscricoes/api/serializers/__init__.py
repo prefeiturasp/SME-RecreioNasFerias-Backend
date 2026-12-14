@@ -6,8 +6,13 @@ from apps.inscricoes.api.serializers.inscricao_serializer import (
     InscricaoListagemSerializer,
     PoloElegivelSerializer,
 )
+
 from apps.inscricoes.api.serializers.participante_rede_serializer import (
     ParticipanteRedeSerializer,
+)
+
+from apps.inscricoes.api.serializers.inscricao_historico_serializer import (
+    InscricaoHistoricoSerializer,
 )
 
 __all__ = [
@@ -16,4 +21,5 @@ __all__ = [
     "InscricaoListagemSerializer",
     "ParticipanteRedeSerializer",
     "PoloElegivelSerializer",
+    "InscricaoHistoricoSerializer",
 ]

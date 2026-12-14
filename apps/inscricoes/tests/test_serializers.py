@@ -59,6 +59,17 @@ def test_serializer_basico_marca_status_e_metadados_como_somente_leitura(
     assert "ativo" not in serializer.validated_data
 
 
+def test_serializer_deixa_validacao_lgpd_para_o_modelo() -> None:
+    """O campo é gravável sem duplicar a regra de domínio no serializer."""
+    serializer = InscricaoCadastroSerializer(
+        data={"aceitou_termo_lgpd": False},
+        partial=True,
+    )
+
+    assert serializer.is_valid(), serializer.errors
+    assert serializer.validated_data["aceitou_termo_lgpd"] is False
+
+
 def test_serializer_aceita_multiplas_deficiencias_e_problemas_de_saude() -> (
     None
 ):

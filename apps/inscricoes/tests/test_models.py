@@ -62,6 +62,17 @@ def test_modelo_reverte_status_ao_limpar_campo_obrigatorio(
     assert inscricao.status == StatusInscricao.RASCUNHO
 
 
+def test_modelo_rejeita_rascunho_sem_aceite_lgpd(inscricao_factory) -> None:
+    """O aceite é obrigatório mesmo quando a inscrição permanece em rascunho."""
+    inscricao = inscricao_factory.build(aceitou_termo_lgpd=False)
+
+    with pytest.raises(ValidationError) as erro:
+        inscricao.save()
+
+    assert inscricao.status == StatusInscricao.RASCUNHO
+    assert "aceitou_termo_lgpd" in erro.value.message_dict
+
+
 def test_modelo_preserva_cancelamento_manual(
     inscricao_completa_factory,
 ) -> None:

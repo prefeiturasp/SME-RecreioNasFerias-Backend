@@ -10,3 +10,12 @@ class InscricoesConfig(AppConfig):
     name = "apps.inscricoes"
     label = "inscricoes"
     verbose_name = "Inscrições"
+    
+    def ready(self):
+        from auditlog.registry import auditlog
+
+        import apps.core.services.auditoria_service  # noqa: F401
+        from apps.inscricoes.models import Inscricao
+
+        if not auditlog.contains(Inscricao):
+            auditlog.register(Inscricao)
