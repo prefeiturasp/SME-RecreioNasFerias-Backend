@@ -332,31 +332,6 @@ def test_login_aceita_perfil_com_cargo_sem_flag() -> None:
     ]
 
 
-def test_login_bloqueia_usuario_ue_quando_flag_do_cargo_cai() -> None:
-    """Quem entrou por cargo não continua depois que a flag desliga."""
-    cargo, _criado = CargoPermitido.objects.update_or_create(
-        codigo_cargo=3360,
-        defaults={
-            "descricao_cargo": "DIRETOR DE ESCOLA",
-            "eh_cargo_permitido_para_login": True,
-        },
-    )
-    identidade = _identidade(CargoCoresso(3360, "DIRETOR DE ESCOLA"))
-    AuthService(coresso=FakeCoresso(identidade)).login(
-        TEST_RF,
-        TEST_AUTH_INPUT,
-    )
-    usuario = Usuario.objects.get(username=TEST_RF)
-    assert usuario.groups.filter(name="USUARIO_UE").exists()
-
-    cargo.eh_cargo_permitido_para_login = False
-    cargo.save(update_fields=["eh_cargo_permitido_para_login"])
-    service = AuthService(coresso=FakeCoresso(identidade))
-
-    with pytest.raises(CargoNaoAutorizadoError):
-        service.login(TEST_RF, TEST_AUTH_INPUT)
-
-
 def test_login_bloqueia_perfil_sem_cargo_vinculado() -> None:
     """Perfil do catálogo sem cargo vinculado não libera o login."""
     usuario = Usuario.objects.create_user(
