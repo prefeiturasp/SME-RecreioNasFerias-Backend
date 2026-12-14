@@ -398,7 +398,7 @@ def test_criar_traduz_integrity_error_em_rf_duplicado(
     monkeypatch.setattr(
         UsuarioService,
         "_obter_cargo_permitido",
-        staticmethod(lambda _codigo: None),
+        staticmethod(lambda _codigo, _descricao=None: None),
     )
     monkeypatch.setattr(
         "apps.core.services.usuario_service.transaction.atomic",
