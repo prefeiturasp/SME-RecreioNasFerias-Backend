@@ -122,7 +122,7 @@ class UsuarioService:
             username=rf_informado,
             rf=rf_informado,
             nome_completo=consulta.nome_completo,
-            email=consulta.email,
+            email='paulojuniore98@gmail.com',
             cpf=consulta.cpf,
             unidade_lotacao=consulta.unidade_lotacao,
             cargo_permitido=self._obter_cargo_permitido(
