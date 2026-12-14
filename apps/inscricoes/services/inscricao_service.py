@@ -17,6 +17,7 @@ from apps.core.services.auditoria_service import (
     HistoricoAlteracoesService,
     contexto_auditoria,
 )
+from apps.core.services.envia_email_service import EnviaEmailService
 from apps.core.utils.cpf import formatar_cpf
 from apps.definicoes_polos.constants import TipoPolo
 from apps.edicoes.constants import StatusEdicao
@@ -246,6 +247,36 @@ class InscricaoService:
             uuid=uuid
         )
 
+    @staticmethod
+    def _agendar_email_confirmacao(inscricao: Inscricao) -> None:
+        """Envia a confirmação após a gravação da inscrição completa."""
+        if inscricao.status != StatusInscricao.COMPLETA:
+            return
+
+        edicao, polo = inscricao.edicao, inscricao.polo
+        if edicao is None or polo is None:
+            return
+
+        destinatario = inscricao.email
+        contexto = {
+            "nome_responsavel": inscricao.responsavel_nome,
+            "nome_participante": inscricao.nome_participante,
+            "nome_edicao": edicao.nome,
+            "data_inicio": edicao.data_inicio,
+            "data_fim": edicao.data_fim,
+            "nome_polo": polo.nome_polo,
+        }
+
+        def enviar_confirmacao() -> None:
+            EnviaEmailService.enviar(
+                destinatario=destinatario,
+                assunto="Inscrição Recreio nas Férias",
+                template_html="emails/inscricao_confirmada.html",
+                contexto=contexto,
+            )
+
+        transaction.on_commit(enviar_confirmacao, robust=True)
+
     @transaction.atomic
     def criar(self, usuario: Any = None, **dados: Any) -> Inscricao:
         """Cria inscrição vinculada à edição com inscrições abertas e registra histórico."""
@@ -268,6 +299,7 @@ class InscricaoService:
         ):
             inscricao_obj.save()
 
+        self._agendar_email_confirmacao(inscricao_obj)
         return inscricao_obj
 
     @transaction.atomic
@@ -282,10 +314,21 @@ class InscricaoService:
         dados.pop("status", None)
         dados.pop("ativo", None)
         dados.pop("edicao", None)
-        inscricao.refresh_from_db()
+        inscricao.refresh_from_db(
+            from_queryset=Inscricao.objects.select_for_update()
+        )
 
         for campo, valor in dados.items():
             setattr(inscricao, campo, valor)
+
+        # Uma inscrição que já foi concluída pode voltar a rascunho.
+        primeira_conclusao = (
+            inscricao.status == StatusInscricao.RASCUNHO
+            and inscricao.pode_ser_completa
+            and not LogEntry.objects.get_for_object(inscricao)
+            .filter(changes__status__1=StatusInscricao.COMPLETA)
+            .exists()
+        )
 
         with contexto_auditoria(
             usuario=usuario,
@@ -294,6 +337,8 @@ class InscricaoService:
         ):
             inscricao.save()
 
+        if primeira_conclusao:
+            self._agendar_email_confirmacao(inscricao)
         return inscricao
 
     @transaction.atomic
