@@ -1,0 +1,33 @@
+{
+  "polo": { "uuid": "00000000-0000-4000-8000-000000000101", "nome_polo": "Polo ficticio LGPD" },
+  "dre": { "codigo_dre": "999999", "nome_dre": "DRE ficticia LGPD" },
+  "choices": {
+    "tipo_estudante": [{ "value": "ESTUDANTE_DA_REDE", "label": "Estudante da rede municipal" }],
+    "grupo_inscricao": [{ "value": "BERCARIO_II", "label": "Bercario II" }],
+    "status_inscricao": [{ "value": "RASCUNHO", "label": "Rascunho" }, { "value": "COMPLETA", "label": "Completa" }],
+    "deficiencias": [],
+    "problemas_saude": []
+  },
+  "participante": {
+    "codigo_eol": "9999999",
+    "nome_participante": "Participante ficticio LGPD",
+    "data_nascimento": "2023-06-15",
+    "responsavel_nome": "Responsavel ficticio",
+    "responsavel_nome_social": "",
+    "cep": "01000-000",
+    "tipo_logradouro": "Rua",
+    "logradouro": "Rua ficticia",
+    "numero": "100",
+    "complemento": "",
+    "bairro": "Centro",
+    "cidade": "Sao Paulo",
+    "telefone_contato_1": "11999999999",
+    "telefone_contato_2": "",
+    "email": "teste@example.com",
+    "unidade_educacional": "Escola ficticia",
+    "unidade_educacional_codigo_eol": "999999",
+    "unidade_educacional_tipo": "CEI",
+    "nome_turma": "Turma ficticia",
+    "ano": "2026"
+  }
+}

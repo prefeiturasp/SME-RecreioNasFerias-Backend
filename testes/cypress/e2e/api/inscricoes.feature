@@ -9,6 +9,40 @@ Funcionalidade: Inscrições
     Dado que criei uma inscricao exclusiva em rascunho
     Entao a inscricao deve estar persistida em rascunho
 
+  Cenario: Consultar historico de criacao da inscricao
+    Dado que criei uma inscricao exclusiva em rascunho
+    Quando consulto o historico da inscricao exclusiva
+    Entao a inscricao deve responder com status 200
+    E o historico deve registrar a inclusao da inscricao exclusiva
+
+  Esquema do Cenario: Registrar alteracao com <metodo> no historico
+    Dado que criei uma inscricao exclusiva em rascunho
+    Quando atualizo a inscricao exclusiva com "<metodo>"
+    Entao a inscricao deve responder com status 200
+    Quando consulto o historico da inscricao exclusiva
+    Entao a inscricao deve responder com status 200
+    E o historico deve registrar os valores anterior e atual do nome alterado
+
+    Exemplos:
+      | metodo |
+      | PUT    |
+      | PATCH  |
+
+  Cenario: Consultar historico apos excluir a inscricao
+    Dado que criei uma inscricao exclusiva em rascunho
+    Quando excluo a inscricao exclusiva
+    Entao a inscricao deve responder com status 204
+    Quando consulto o historico da inscricao exclusiva
+    Entao a inscricao deve responder com status 200
+    E o historico deve manter a inclusao e registrar a exclusao da inscricao
+
+  Cenario: Paginar historico sem repetir registros
+    Dado que criei uma inscricao exclusiva em rascunho
+    Quando atualizo a inscricao exclusiva com "PATCH"
+    Entao a inscricao deve responder com status 200
+    Quando consulto duas paginas do historico da inscricao exclusiva
+    Entao as paginas do historico devem conter registros distintos da mesma inscricao
+
   Esquema do Cenario: Atualizar inscricao com <metodo>
     Dado que criei uma inscricao exclusiva em rascunho
     Quando atualizo a inscricao exclusiva com "<metodo>"
@@ -78,6 +112,7 @@ Funcionalidade: Inscrições
       | GET | participante-cpf | ausente |
       | GET | polos-oficiais | ausente |
       | GET | valores-choices | ausente |
+      | GET | historico | ausente |
       | GET | lista | invalido |
       | POST | lista | invalido |
       | GET | detalhe | invalido |
@@ -91,6 +126,7 @@ Funcionalidade: Inscrições
       | GET | participante-cpf | invalido |
       | GET | polos-oficiais | invalido |
       | GET | valores-choices | invalido |
+      | GET | historico | invalido |
 
   Esquema do Cenario: Recusar <metodo> em <rota> para inscricao inexistente
     Dado que autentiquei para gerenciar inscricoes
@@ -106,6 +142,7 @@ Funcionalidade: Inscrições
       | DELETE | detalhe |
       | POST | cancelar |
       | POST | reativar |
+      | GET | historico |
 
   Esquema do Cenario: Recusar <regra> por POST PUT e PATCH
     Dado que criei uma inscricao exclusiva em rascunho
