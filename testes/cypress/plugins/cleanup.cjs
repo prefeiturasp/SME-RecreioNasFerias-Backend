@@ -9,14 +9,12 @@ const criarLimpeza = (config, fetchApi = fetch) => {
   }
   let authorizationAtual
 
-  const registrar = ({ registros, authorization }) => {
+  const registrar = ({ registros }) => {
     if (new URL(base).hostname !== 'qa-recreionasferias.sme.prefeitura.sp.gov.br') throw new Error('Limpeza de automacao disponivel somente em QA')
-    if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) throw new Error('Credencial ausente para limpeza da automacao')
     for (const registro of registros) {
       if (!recursos.includes(registro.recurso) || !uuidValido(registro.uuid)) throw new Error('Registro invalido para limpeza da automacao')
       pendentes.set(`${registro.recurso}/${registro.uuid}`, registro)
     }
-    authorizationAtual = authorization
     return null
   }
 
@@ -42,6 +40,7 @@ const criarLimpeza = (config, fetchApi = fetch) => {
     const falhas = []
     for (const [chave, registro] of itens) {
       try {
+        if (!authorizationAtual && !await renovar()) throw new Error('Autenticacao da limpeza indisponivel')
         const excluir = () => requisitar(`/api/v1/${registro.recurso}/${registro.uuid}/`, {
           method: 'DELETE', headers: { Authorization: authorizationAtual },
         })
@@ -58,6 +57,7 @@ const criarLimpeza = (config, fetchApi = fetch) => {
         falhas.push(`${registro.recurso}: falha na requisicao de limpeza`)
       }
     }
+    if (!pendentes.size) authorizationAtual = undefined
     return { pendentes: pendentes.size, falhas }
   }
 

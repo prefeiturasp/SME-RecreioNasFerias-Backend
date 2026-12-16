@@ -9,7 +9,8 @@ const base = 'https://qa-recreionasferias.sme.prefeitura.sp.gov.br'
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const config = () => ({ isTextTerminal: true, env: { api_base_url: base, api_usuario: 'ficticio', api_senha: 'ficticia' } })
 const resposta = (status, body = {}) => ({ status, json: async () => body })
-const registrar = (limpeza, recurso, n) => limpeza.registrar({ registros: [{ recurso, uuid: uuid(n) }], authorization: 'Bearer ficticio' })
+const comLogin = (fetchApi) => async (url, options) => options.method === 'POST' ? resposta(200, { token: 'ficticio' }) : fetchApi(url, options)
+const registrar = (limpeza, recurso, n) => limpeza.registrar({ registros: [{ recurso, uuid: uuid(n) }] })
 
 test('registra somente criacoes confirmadas dos recursos permitidos em QA', () => {
   const entrada = { method: 'POST', url: `${base}/api/v1/polos/`, status: 201, body: { uuid: uuid(1) } }
@@ -36,10 +37,10 @@ test('registra criadas em massa sem incluir itens ignorados ou de outros vinculo
 
 test('exclui somente UUIDs registrados, em ordem de dependencias e sem duplicatas', async () => {
   const chamadas = []
-  const limpeza = criarLimpeza(config(), async (url, options) => {
+  const limpeza = criarLimpeza(config(), comLogin(async (url, options) => {
     chamadas.push({ url, method: options.method })
     return resposta(204)
-  })
+  }))
   registrar(limpeza, 'edicoes', 1)
   registrar(limpeza, 'polos', 2)
   registrar(limpeza, 'definicoes-polos', 3)
@@ -53,8 +54,8 @@ test('exclui somente UUIDs registrados, em ordem de dependencias e sem duplicata
 })
 
 test('aceita registros ja excluidos pelos hooks locais', async () => {
-  const limpeza = criarLimpeza(config(), async (url) => url.includes('/inscricoes/')
-    ? resposta(400, { detalhe: 'Inscrição não encontrada.' }) : resposta(404))
+  const limpeza = criarLimpeza(config(), comLogin(async (url) => url.includes('/inscricoes/')
+    ? resposta(400, { detalhe: 'Inscrição não encontrada.' }) : resposta(404)))
   registrar(limpeza, 'polos', 1)
   registrar(limpeza, 'inscricoes', 2)
   assert.deepEqual(await limpeza.limpar(), { pendentes: 0, falhas: [] })
@@ -63,11 +64,11 @@ test('aceita registros ja excluidos pelos hooks locais', async () => {
 test('continua apos falhas e tenta novamente os registros pendentes', async () => {
   let falhar = true
   const chamadas = []
-  const limpeza = criarLimpeza(config(), async (url) => {
+  const limpeza = criarLimpeza(config(), comLogin(async (url) => {
     chamadas.push(url)
     if (falhar && url.includes('/polos/')) throw new Error('erro simulado com dado sensivel')
     return resposta(204)
-  })
+  }))
   registrar(limpeza, 'polos', 1)
   registrar(limpeza, 'edicoes', 2)
   const resultado = await limpeza.limpar()
@@ -80,21 +81,22 @@ test('continua apos falhas e tenta novamente os registros pendentes', async () =
 })
 
 test('nao trata erro de negocio como exclusao bem sucedida', async () => {
-  const limpeza = criarLimpeza(config(), async () => resposta(400, { detalhe: 'Outro erro' }))
+  const limpeza = criarLimpeza(config(), comLogin(async () => resposta(400, { detalhe: 'Outro erro' })))
   registrar(limpeza, 'inscricoes', 1)
   assert.equal((await limpeza.limpar()).pendentes, 1)
 })
 
 test('renova token expirado e repete a exclusao', async () => {
   const chamadas = []
+  let logins = 0
   const limpeza = criarLimpeza(config(), async (url, options) => {
     chamadas.push(options.method)
-    if (options.method === 'POST') return resposta(200, { token: 'renovado' })
+    if (options.method === 'POST') return resposta(200, { token: ++logins === 1 ? 'ficticio' : 'renovado' })
     return resposta(options.headers.Authorization === 'Bearer renovado' ? 204 : 401)
   })
   registrar(limpeza, 'polos', 1)
   assert.deepEqual(await limpeza.limpar(), { pendentes: 0, falhas: [] })
-  assert.deepEqual(chamadas, ['DELETE', 'POST', 'DELETE'])
+  assert.deepEqual(chamadas, ['POST', 'DELETE', 'POST', 'DELETE'])
 })
 
 test('recusa recursos, identificadores e ambientes nao permitidos', () => {
@@ -107,7 +109,7 @@ test('recusa recursos, identificadores e ambientes nao permitidos', () => {
 test('preserva os handlers dos plugins e executa a limpeza mesmo se falharem', async () => {
   const eventos = {}
   let exclusoes = 0
-  const plugin = instalarLimpeza((evento, handler) => { eventos[evento] = handler }, config(), async () => { exclusoes++; return resposta(204) })
+  const plugin = instalarLimpeza((evento, handler) => { eventos[evento] = handler }, config(), comLogin(async () => { exclusoes++; return resposta(204) }))
   eventos.task.registrarDadosAutomacao({ registros: [{ recurso: 'polos', uuid: uuid(1) }], authorization: 'Bearer ficticio' })
   let executados = 0
   plugin.on('after:spec', () => { executados++; throw new Error('plugin simulado') })
@@ -122,7 +124,7 @@ test('preserva os handlers dos plugins e executa a limpeza mesmo se falharem', a
 test('eventos finais repetem a limpeza e falham se permanecerem pendencias', async () => {
   const eventos = {}
   let chamadas = 0
-  const plugin = instalarLimpeza((evento, handler) => { eventos[evento] = handler }, config(), async () => { chamadas++; return resposta(403) })
+  const plugin = instalarLimpeza((evento, handler) => { eventos[evento] = handler }, config(), comLogin(async () => { chamadas++; return resposta(403) }))
   eventos.task.registrarDadosAutomacao({ registros: [{ recurso: 'polos', uuid: uuid(1) }], authorization: 'Bearer ficticio' })
   plugin.ativar()
   const erroConsole = console.error
@@ -148,7 +150,7 @@ test('registra a criacao antes de entregar a resposta aos steps, sem mudar o sub
   const interceptador = carregarInterceptador(async (nome, dados, options) => {
     assert.equal(nome, 'registrarDadosAutomacao')
     assert.equal(dados.registros[0].uuid, uuid(1))
-    assert.equal(dados.authorization, 'Bearer ficticio')
+    assert.equal(Object.hasOwn(dados, 'authorization'), false)
     assert.equal(options.log, false)
     ordem.push('registro')
   })

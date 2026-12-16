@@ -17,7 +17,6 @@ Cypress.Commands.overwrite('request', (original, ...args) => {
       payload: opcoes.body,
     }, Cypress.env('api_base_url'))
     if (!registros.length) return response
-    const authorization = Object.entries(opcoes.headers || {}).find(([nome]) => nome.toLowerCase() === 'authorization')?.[1]
-    return cy.task('registrarDadosAutomacao', { registros, authorization }, { log: false }).then(() => response)
+    return cy.task('registrarDadosAutomacao', { registros }, { log: false }).then(() => response)
   })
 })

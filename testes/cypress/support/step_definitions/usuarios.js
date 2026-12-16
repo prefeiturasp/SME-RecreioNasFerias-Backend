@@ -1,4 +1,5 @@
-const { resumirResposta } = require('../utils/resposta.cjs')
+const { preservarResposta, processarResposta } = require('../utils/dados-operacionais.cjs')
+const { obterToken } = require('../utils/sessao.cjs')
 const { ehObjeto, estaVazio } = require('../utils/contratos.cjs')
 const { diagnosticarUsuarios } = require('../utils/contratos-identidade.cjs')
 const { expectSeguro: expect } = require('../utils/assertions.cjs')
@@ -16,11 +17,11 @@ const solicitar = (method, path = '', options = {}, credencial = token) => cy.re
   failOnStatusCode: false,
   log: false,
   ...options,
-}).then(resumirResposta).then(({ status, body }) => ({
+}).then(preservarResposta).then(processarResposta(({ status, body }) => ({
   status, erroInformado: ehObjeto(body) && !estaVazio(body), validacoes: diagnosticarUsuarios(body),
-})).as('usuariosResponse')
+}))).as('usuariosResponse')
 
-Given('que autentiquei para consultar usuarios', () => autenticarNaApi().then(({ body }) => { token = body.token }))
+Given('que autentiquei para consultar usuarios', () => autenticarNaApi().then(processarResposta(() => { token = obterToken() })))
 When('consulto a lista de usuarios', () => solicitar('GET', '', { qs: { page_size: 1 } }))
 When('consulto um servidor sem RF', () => solicitar('GET', 'consulta/'))
 When('envio cadastro de usuario com {string}', (regra) => {
@@ -40,10 +41,10 @@ When('acesso usuarios com {string} em {string} com token {string}', (metodo, rot
   cy.clearCookies()
   return solicitar(metodo, rotas[rota], metodo === 'POST' ? { body: {} } : {}, tipo === 'ausente' ? null : 'token-invalido')
 })
-Then('a resposta de usuarios deve retornar {int}', (esperado) => cy.get('@usuariosResponse', { log: false }).its('status', { log: false }).should((valor) => expect(valor === esperado, 'Contrato da API: igualdade esperada').to.be.true))
-Then('a resposta de usuarios deve informar um erro', () => cy.get('@usuariosResponse', { log: false }).then(({ erroInformado }) => {
+Then('a resposta de usuarios deve retornar {int}', (esperado) => cy.get('@usuariosResponse', { log: false }).then(processarResposta((resposta) => resposta["status"])).should(processarResposta((valor) => expect(valor === esperado, 'Contrato da API: igualdade esperada').to.be.true)))
+Then('a resposta de usuarios deve informar um erro', () => cy.get('@usuariosResponse', { log: false }).then(processarResposta(({ erroInformado }) => {
   expect(erroInformado, 'Resposta deve informar um erro').to.be.true
-}))
-Then('a lista de usuarios deve respeitar o contrato', () => cy.get('@usuariosResponse', { log: false }).then(({ validacoes }) => {
+})))
+Then('a lista de usuarios deve respeitar o contrato', () => cy.get('@usuariosResponse', { log: false }).then(processarResposta(({ validacoes }) => {
   validacoes.forEach(({ regra, valido }) => expect(valido, regra).to.be.true)
-}))
+})))

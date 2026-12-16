@@ -6,6 +6,7 @@
 		"test:cleanup": "node tests/cleanup.test.cjs",
 		"test:cleanup:cypress": "cypress run --config-file tests/cypress/cleanup.config.cjs --spec tests/cypress/cleanup.cy.js",
 		"test:privacy": "node tests/privacy.test.cjs",
+		"test:auth:privacy": "cypress run --config-file tests/cypress/autenticacao.config.mjs --spec cypress/e2e/api/autenticacao.feature",
 		"test:privacy:cypress": "cypress run --config-file tests/cypress/cleanup.config.cjs --spec tests/cypress/privacy.cy.js",
 		"e2e": "cypress run",
 		"e2e:open": "cypress open",

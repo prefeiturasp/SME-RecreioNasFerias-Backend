@@ -129,5 +129,26 @@
     "unidade_educacional_tipo",
     "usuario_medicacao_ou_tratamento_continuo",
     "uuid"
+  ],
+  "InscricaoHistorico": [
+    "id",
+    "operacao_uuid",
+    "tipo_operacao",
+    "tipo_operacao_label",
+    "data",
+    "hora",
+    "timestamp",
+    "usuario_nome",
+    "usuario_identificador",
+    "usuario_identificador_tipo",
+    "perfis",
+    "alteracoes",
+    "inscricao_uuid"
+  ],
+  "CampoAlterado": [
+    "campo",
+    "campo_label",
+    "de",
+    "para"
   ]
 }

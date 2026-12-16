@@ -60,17 +60,50 @@ test('assercoes recusam objetos ou strings antes de chamar Chai', () => {
   }
 })
 
-test('resumos excluem requestHeaders, cookies e headers de sessao', () => {
-  const resumo = resumirResposta({
-    status: 200, body: { status: 'ok' }, requestHeaders: { Authorization: segredo },
-    headers: { 'content-type': 'application/json', allow: 'GET', 'set-cookie': segredo }, cookies: [segredo],
-  })
-  assert.deepEqual(resumo, { status: 200, body: { status: 'ok' }, headers: { 'content-type': 'application/json', allow: 'GET' } })
+test('resumos excluem credenciais, dados pessoais, cookies e campos desconhecidos', () => {
+  for (const body of [
+    { token: segredo, refresh: segredo, ...usuario() },
+    { access: segredo, refresh_token: segredo, inesperado: { lista: [usuario()] } },
+    [usuario()], segredo,
+  ]) {
+    const resumo = resumirResposta({ status: 200, body, requestHeaders: { Authorization: segredo }, headers: { 'content-type': 'application/json', allow: 'GET', 'set-cookie': segredo }, cookies: [segredo] })
+    assert(!JSON.stringify(resumo).includes(segredo))
+    assert.equal(resumo.status, 200)
+    assert.equal(resumo.headers['content-type'], 'application/json')
+    assert(Object.values(resumo.body).every((valor) => typeof valor === 'boolean'))
+    assert.equal(resumo.headers.allow, 'GET')
+  }
+})
+
+test('login informa somente se houve token sem preservar seu valor no resumo', () => {
+  const resumo = resumirResposta({ status: 200, body: { token: segredo, ...usuario() } })
+  assert.equal(resumo.body.tokenInformado, true)
+  assert.equal(Object.hasOwn(resumo.body, 'token'), false)
   assert(!JSON.stringify(resumo).includes(segredo))
 })
 
-test('login descarta dados do perfil e preserva somente token necessario a autenticacao', () => {
-  const resumo = resumirResposta({ status: 200, body: { token: 'ficticio', ...usuario() } })
-  assert.deepEqual(resumo.body, { token: 'ficticio' })
-  assert(!JSON.stringify(resumo).includes(segredo))
+test('dados operacionais ficam privados e resultados retornados sao resumidos', () => {
+  const { preservarResposta, processarResposta, limparDadosOperacionais } = require('../cypress/support/utils/dados-operacionais.cjs')
+  const resposta = { status: 200, body: { cpf: segredo, token: segredo } }
+  const publico = preservarResposta(resposta)
+  assert(!JSON.stringify(publico).includes(segredo))
+  let lido = false
+  const retorno = processarResposta((privado) => { lido = privado.body.cpf === segredo; return privado.body })(publico)
+  assert.equal(lido, true)
+  assert(!JSON.stringify(retorno).includes(segredo))
+  const primitivo = processarResposta((privado) => privado.body.token)(publico)
+  assert(!JSON.stringify(primitivo).includes(segredo))
+  limparDadosOperacionais()
+  assert.equal(processarResposta((privado) => privado === publico)(publico), true)
+})
+
+test('sessao mantem tokens privados e pode ser reiniciada', () => {
+  const sessao = require('../cypress/support/utils/sessao.cjs')
+  assert.equal(sessao.definirToken(segredo), undefined)
+  assert.equal(sessao.definirTokenRenovado(segredo), undefined)
+  assert.equal(sessao.obterToken(), segredo)
+  assert.equal(sessao.obterTokenRenovado(), segredo)
+  sessao.limparSessao()
+  assert.equal(sessao.obterToken(), undefined)
+  assert.equal(sessao.obterTokenRenovado(), undefined)
 })
