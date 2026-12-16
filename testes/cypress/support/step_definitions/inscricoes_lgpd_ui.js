@@ -31,7 +31,7 @@ const simularApi = () => {
     req.reply({ statusCode: 200, body, log: false })
   })
   cy.intercept('POST', '**/api/v1/inscricoes/', (req) => {
-    const status = req.body.nome_participante ? 'COMPLETA' : 'RASCUNHO'
+    const status = acaoAtual === 'Finalizar Inscricao' ? 'COMPLETA' : 'RASCUNHO'
     req.reply({ statusCode: 201, log: false, body: {
       ...req.body, uuid: '00000000-0000-4000-8000-000000000102',
       status, status_label: status === 'COMPLETA' ? 'Completa' : 'Rascunho',
@@ -39,11 +39,13 @@ const simularApi = () => {
   }).as('salvarInscricaoUi')
 }
 
-const preencherFinalizacao = () => {
-  selecionar('grupo', 'Bercario II')
+const preencherIdentificacao = () => {
   cy.get('#codigoEol').type(dados.participante.codigo_eol).blur()
   cy.get('#nomeCompleto').should('have.value', dados.participante.nome_participante)
   cy.get('#responsavelLegalRealizaInscricao-sim').click()
+}
+
+const preencherFinalizacao = () => {
   selecionar('dreCodigoEol', dados.dre.nome_dre)
   selecionar('polo', dados.polo.nome_polo)
   cy.contains('button', 'Informações por Grupo').click()
@@ -66,6 +68,8 @@ Given('que abri o cadastro de participante com API simulada para {string}', (aca
   cy.contains('a', 'Inscrições de Participantes').click()
   cy.contains('button', 'Cadastrar Participante').click()
   cy.location('pathname').should('eq', '/cadastrar-participante')
+  selecionar('grupo', dados.choices.grupo_inscricao[0].label)
+  preencherIdentificacao()
   if (acao === 'Finalizar Inscricao') preencherFinalizacao()
 })
 
