@@ -181,8 +181,8 @@ def test_lista_tipos_escola_pela_api(cliente_autenticado, monkeypatch) -> None:
     assert response.data == [{"codigo": 1, "descricao_sigla": "EMEF"}]
 
 
-def test_lista_dres_pela_api(cliente_autenticado, monkeypatch) -> None:
-    """A API retorna DREs normalizadas pela integração EOL."""
+def test_lista_dres_publicamente_pela_api(api_client, monkeypatch) -> None:
+    """A API retorna DREs sem exigir autenticação."""
     monkeypatch.setattr(
         PoloService,
         "listar_dres",
@@ -195,7 +195,7 @@ def test_lista_dres_pela_api(cliente_autenticado, monkeypatch) -> None:
         ),
     )
 
-    response = cliente_autenticado.get(f"{URL}dres/")
+    response = api_client.get(f"{URL}dres/")
 
     assert response.status_code == status.HTTP_200_OK
     assert response.data == [

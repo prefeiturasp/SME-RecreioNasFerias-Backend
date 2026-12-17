@@ -39,6 +39,7 @@ class FakeClient:
         self,
         *,
         unidades: list[dict[str, Any]] | None = None,
+        unidades_por_dre: list[dict[str, Any]] | None = None,
         tipos_escola: list[dict[str, Any]] | None = None,
         dres: list[dict[str, Any]] | None = None,
         dados: dict[str, dict[str, Any]] | None = None,
@@ -55,6 +56,7 @@ class FakeClient:
     ) -> None:
         """Inicializa o fake com os payloads que serão devolvidos."""
         self.unidades = unidades or []
+        self.unidades_por_dre = unidades_por_dre or []
         self.tipos_escola = tipos_escola or []
         self.dres = dres or []
         self.dados = dados or {}
@@ -69,6 +71,7 @@ class FakeClient:
         self.falha_servidor = falha_servidor
         self.cargos = cargos
         self.calls_obter_dados: list[str] = []
+        self.calls_unidades_por_dre: list[str] = []
         self.calls_obter_diretor: list[tuple[str, int]] = []
         self.calls_alunos_por_cpf: list[str] = []
         self.calls_informacoes: list[str] = []
@@ -78,6 +81,14 @@ class FakeClient:
     def listar_todas_unidades(self) -> list[dict[str, Any]]:
         """Devolve o catalogo bruto configurado."""
         return self.unidades
+
+    def listar_unidades_por_dre(
+        self,
+        codigo_dre: str,
+    ) -> list[dict[str, Any]]:
+        """Devolve o catálogo rápido da DRE configurado."""
+        self.calls_unidades_por_dre.append(codigo_dre)
+        return self.unidades_por_dre
 
     def listar_tipos_escola(self) -> list[dict[str, Any]]:
         """Devolve os tipos de escola configurados."""
@@ -531,6 +542,164 @@ def test_enriquecer_unidades_retorna_vazio_sem_unidades() -> None:
     enriquecidas = EolAdapter(client=FakeClient()).enriquecer_unidades(())
 
     assert enriquecidas == ()
+
+
+def test_listar_unidades_por_dre_enriquece_e_ordena() -> None:
+    """Enriquece unidades da DRE e ordena a resposta normalizada."""
+    client = FakeClient(
+        unidades_por_dre=[
+            {"codigoUe": "000281", "nomeUe": "Vera Lúcia"},
+            {"codigoUe": "000256", "nomeUe": "Wilma Alvarenga"},
+        ],
+        dados={
+            "000281": {
+                "codigo": "000281",
+                "nome": "Vera Lúcia Detalhada",
+                "siglaTipoEscola": "EMEF",
+                "nomeDRE": "DRE Itaquera",
+                "siglaDRE": "DRE-IQ",
+                "codigoDRE": "108200",
+            },
+            "000256": {
+                "codigo": "000256",
+                "nome": "Wilma Alvarenga Detalhada",
+                "siglaTipoEscola": "EMEI",
+                "nomeDRE": "DRE Itaquera",
+                "siglaDRE": "DRE-IQ",
+                "codigoDRE": "108200",
+            },
+        },
+    )
+
+    adapter = EolAdapter(client=client, max_workers=1)
+    unidades = adapter.listar_unidades_por_dre(" 108200 ")
+
+    assert client.calls_unidades_por_dre == ["108200"]
+    assert client.calls_obter_dados == ["000281", "000256"]
+    assert [unidade.codigo_eol for unidade in unidades] == [
+        "000281",
+        "000256",
+    ]
+    assert unidades[0] == UnidadeEol(
+        codigo_eol="000281",
+        nome_escola="Vera Lúcia Detalhada",
+        sigla_tipo_escola="EMEF",
+        nome_dre="DRE Itaquera",
+        sigla_dre="DRE-IQ",
+        codigo_dre="108200",
+    )
+
+
+def test_listar_unidades_por_dre_usa_catalogo_sem_detalhes() -> None:
+    """Usa campos codigoUe/nomeUe quando a consulta detalhada retorna 404."""
+    client = FakeClient(
+        unidades_por_dre=[
+            {
+                "codigoUe": "000256",
+                "nomeUe": "Wilma Alvarenga",
+                "codigoIntegracao": "162200000650000",
+            }
+        ]
+    )
+
+    unidades = EolAdapter(client=client).listar_unidades_por_dre("108200")
+
+    assert unidades == (
+        UnidadeEol(
+            codigo_eol="000256",
+            nome_escola="Wilma Alvarenga",
+            sigla_tipo_escola="",
+            nome_dre="",
+            sigla_dre="",
+            codigo_dre="108200",
+        ),
+    )
+    assert client.calls_obter_dados == ["000256"]
+
+
+def test_listar_unidades_por_dre_usa_catalogo_quando_detalhes_vazios() -> None:
+    """Mantém dados básicos quando os campos detalhados estão vazios."""
+    client = FakeClient(
+        unidades_por_dre=[
+            {
+                "codigoUe": "000256",
+                "nomeUe": "Wilma Alvarenga",
+                "nomeDre": "DRE Itaquera",
+                "siglaDre": "DRE-IQ",
+            }
+        ],
+        dados={
+            "000256": {
+                "codigo": "",
+                "nome": "",
+                "siglaTipoEscola": "",
+                "nomeDRE": "",
+                "siglaDRE": "",
+                "codigoDRE": "",
+            }
+        },
+    )
+
+    unidades = EolAdapter(client=client).listar_unidades_por_dre("108200")
+
+    assert unidades == (
+        UnidadeEol(
+            codigo_eol="000256",
+            nome_escola="Wilma Alvarenga",
+            sigla_tipo_escola="",
+            nome_dre="DRE Itaquera",
+            sigla_dre="DRE-IQ",
+            codigo_dre="108200",
+        ),
+    )
+
+
+def test_listar_unidades_por_dre_normaliza_chaves_legadas() -> None:
+    """Aceita aliases do catálogo anterior quando ainda estiverem presentes."""
+    client = FakeClient(
+        unidades_por_dre=[
+            {
+                "codigoEol": "000256",
+                "nomeOficial": "Wilma Alvarenga",
+                "nomeDRE": "DRE Itaquera",
+                "siglaDRE": "DRE-IQ",
+                "codigoDRE": "108200",
+            }
+        ]
+    )
+
+    unidades = EolAdapter(client=client).listar_unidades_por_dre("108200")
+
+    assert unidades[0] == UnidadeEol(
+        codigo_eol="000256",
+        nome_escola="Wilma Alvarenga",
+        sigla_tipo_escola="",
+        nome_dre="DRE Itaquera",
+        sigla_dre="DRE-IQ",
+        codigo_dre="108200",
+    )
+
+
+def test_listar_unidades_por_dre_retorna_vazio_sem_codigo_eol() -> None:
+    """Ignora registros do catálogo sem código EOL utilizável."""
+    client = FakeClient(unidades_por_dre=[{}, {"codigoUe": " "}])
+
+    unidades = EolAdapter(client=client).listar_unidades_por_dre("108200")
+
+    assert unidades == ()
+    assert client.calls_obter_dados == []
+
+
+def test_listar_unidades_por_dre_propaga_falha_dos_detalhes() -> None:
+    """Propaga falha externa ao consultar detalhes individuais da unidade."""
+    client = FakeClient(
+        unidades_por_dre=[{"codigoUe": "000256", "nomeUe": "Wilma"}],
+        falhas_dados={"000256"},
+    )
+    adapter = EolAdapter(client=client)
+
+    with pytest.raises(EolIndisponivelError):
+        adapter.listar_unidades_por_dre("108200")
 
 
 def test_listar_unidades_diretas_recreio_integra_fluxo() -> None:
