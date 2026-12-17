@@ -1,10 +1,10 @@
 """Client HTTP da SME Integração/EOL.
 
-Encapsula as chamadas de rede dos três endpoints de escolas usados para
-alimentar a sincronização de polos de gestão direta:
+Encapsula as chamadas de rede dos endpoints de escolas e consultas da EOL:
 
 - ``GET /api/tiposEscolas``
 - ``GET /api/DREs``
+- ``GET /api/DREs/{codigo_dre}/unidades/codigo-integracao``
 - ``GET /api/escolas/todas-unidades``
 - ``GET /api/escolas/dados/{eol}``
 - ``GET /api/escolas/{eol}/funcionarios/cargos/{codigo}``
@@ -18,6 +18,7 @@ alimentar a sincronização de polos de gestão direta:
 from __future__ import annotations
 
 from typing import Any, Protocol, cast
+from urllib.parse import quote
 
 import requests
 from django.conf import settings
@@ -143,6 +144,32 @@ class EolClient:
         if not isinstance(dados, list):
             raise EolContratoError(
                 "Resposta de unidades em formato inesperado."
+            )
+        return [item for item in dados if isinstance(item, dict)]
+
+    def listar_unidades_por_dre(
+        self,
+        codigo_dre: str,
+    ) -> list[dict[str, Any]]:
+        """Consulta as unidades vinculadas a uma DRE no CoreSSO."""
+        self._validar_configuracao()
+
+        codigo = str(codigo_dre).strip()
+        """Foi escolhido esse endpoint por questões de performance."""
+        url = (
+            f"{settings.AUTH_API_BASE_URL}/api/DREs/"
+            f"{quote(codigo, safe='')}/unidades/codigo-integracao"
+        )
+        response = self._requisicao("GET", url)
+        self._garantir_sucesso_http(
+            response,
+            f"listar unidades da DRE {codigo}",
+        )
+
+        dados = self._parse_json(response)
+        if not isinstance(dados, list):
+            raise EolContratoError(
+                f"Unidades da DRE {codigo} em formato inesperado."
             )
         return [item for item in dados if isinstance(item, dict)]
 
