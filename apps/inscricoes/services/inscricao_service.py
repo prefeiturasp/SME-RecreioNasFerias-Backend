@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -21,7 +22,10 @@ from apps.core.utils.cpf import formatar_cpf
 from apps.definicoes_polos.constants import TipoPolo
 from apps.edicoes.constants import StatusEdicao
 from apps.edicoes.services.edicao_service import EdicaoService
-from apps.inscricoes.constants import StatusInscricao
+from apps.inscricoes.constants import (
+    SituacaoInscricaoEstudante,
+    StatusInscricao,
+)
 from apps.inscricoes.exceptions import InscricaoExistenteError
 from apps.inscricoes.models import Inscricao
 from apps.inscricoes.validators import (
@@ -32,9 +36,76 @@ from apps.inscricoes.validators import (
     MENSAGEM_INSCRICAO_EOL_EXISTENTE,
 )
 from apps.integracoes.eol.adapter import EolAdapter
-from apps.integracoes.eol.port import EolPort, ParticipanteRedeEol
+from apps.integracoes.eol.port import AlunoEol, EolPort, ParticipanteRedeEol
 from apps.polos.constants import StatusPolo
 from apps.polos.models import Polo
+
+_PRIORIDADE_STATUS_INSCRICAO: dict[str, int] = {
+    StatusInscricao.COMPLETA: 0,
+    StatusInscricao.RASCUNHO: 1,
+    StatusInscricao.CANCELADA: 2,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class EstudanteCpfResponsavel:
+    """Estudante distinto do CPF, com a situação na edição vigente."""
+
+    codigo_eol: str
+    nome_participante: str
+    data_nascimento: str
+    inscricao_uuid: str | None
+    status: str | None
+    situacao: str
+    selecionavel: bool
+
+
+def _situacao_estudante(status: str | None) -> tuple[str, bool]:
+    """Traduz o status persistido para o rótulo e a permissão de seleção."""
+    if status is None:
+        return SituacaoInscricaoEstudante.DISPONIVEL.label, True
+    if status == StatusInscricao.RASCUNHO:
+        return SituacaoInscricaoEstudante.RASCUNHO.label, False
+    return SituacaoInscricaoEstudante.REALIZADA.label, False
+
+
+def _prefere_inscricao(nova: Inscricao, atual: Inscricao) -> bool:
+    """Indica se a nova inscrição prevalece sobre a já escolhida."""
+    return _PRIORIDADE_STATUS_INSCRICAO.get(
+        nova.status, 99
+    ) < _PRIORIDADE_STATUS_INSCRICAO.get(atual.status, 99)
+
+
+def _estudantes_distintos(
+    alunos: tuple[AlunoEol, ...],
+) -> tuple[AlunoEol, ...]:
+    """Mantém a primeira ocorrência de cada código EOL útil."""
+    vistos: dict[str, AlunoEol] = {}
+    for aluno in alunos:
+        codigo = str(aluno.codigo_aluno).strip()
+        if not codigo or codigo == "0":
+            continue
+        vistos.setdefault(codigo, aluno)
+    return tuple(vistos.values())
+
+
+def _com_situacao(
+    aluno: AlunoEol,
+    inscricao: Inscricao | None,
+) -> EstudanteCpfResponsavel:
+    """Anexa uuid, status e rótulo da inscrição ao estudante da EOL."""
+    status = None if inscricao is None else inscricao.status
+    situacao, selecionavel = _situacao_estudante(status)
+    uuid = None if inscricao is None else str(inscricao.uuid)
+    return EstudanteCpfResponsavel(
+        codigo_eol=str(aluno.codigo_aluno),
+        nome_participante=aluno.nome_aluno,
+        data_nascimento=aluno.data_nascimento,
+        inscricao_uuid=uuid,
+        status=status,
+        situacao=situacao,
+        selecionavel=selecionavel,
+    )
 
 
 class InscricaoService:
@@ -97,7 +168,7 @@ class InscricaoService:
         "criado_em": "Criado em",
         "atualizado_em": "Atualizado em",
     }
-    
+
     CAMPOS_IGNORADOS_HISTORICO_INSCRICAO: set[str] = {
         "criado_em",
         "atualizado_em",
@@ -109,7 +180,7 @@ class InscricaoService:
 
     def _extrair_snapshot_participante(self, inscricao: Inscricao) -> dict[str, Any]:
         """Captura a identificação da inscrição e do participante no momento da ação."""
-        
+
         codigo_eol = str(getattr(inscricao, "codigo_eol", "") or "").strip()
         cpf_participante = str(
             getattr(inscricao, "cpf_participante", "") or ""
@@ -128,7 +199,7 @@ class InscricaoService:
         else:
             identificador = str(inscricao.uuid)
             identificador_tipo = "INSCRICAO_UUID"
-        
+
         return {
             "inscricao_uuid": str(inscricao.uuid),
             "participante_nome": inscricao.nome_participante or "",
@@ -173,6 +244,52 @@ class InscricaoService:
         if participante is None:
             raise ValidationError({"cpf": MENSAGEM_CPF_NAO_ENCONTRADO})
         return participante
+
+    def listar_estudantes_por_cpf_responsavel(
+        self,
+        cpf: str | None,
+    ) -> tuple[EstudanteCpfResponsavel, ...]:
+        """Lista estudantes distintos do CPF e a situação na edição vigente.
+
+        O mesmo código EOL entra uma vez, na primeira ocorrência. Código
+        ausente ou zero é ignorado. Sem estudante útil, o CPF não foi
+        encontrado. A inscrição anexada segue a mesma edição usada para
+        impedir duplicidade na consulta por código EOL.
+        """
+        documento = (cpf or "").strip()
+        if not documento:
+            raise ValidationError({"cpf": MENSAGEM_CPF_OBRIGATORIO})
+        alunos = _estudantes_distintos(
+            self.eol.listar_alunos_por_cpf_responsavel(documento)
+        )
+        if not alunos:
+            raise ValidationError({"cpf": MENSAGEM_CPF_NAO_ENCONTRADO})
+        inscricoes = self._inscricoes_vigentes_por_codigo(
+            tuple(str(aluno.codigo_aluno) for aluno in alunos)
+        )
+        return tuple(
+            _com_situacao(aluno, inscricoes.get(str(aluno.codigo_aluno)))
+            for aluno in alunos
+        )
+
+    def _inscricoes_vigentes_por_codigo(
+        self,
+        codigos: tuple[str, ...],
+    ) -> dict[str, Inscricao]:
+        """Escolhe a inscrição que prevalece na edição vigente, por EOL."""
+        hoje = timezone.localdate()
+        encontradas = Inscricao.objects.filter(
+            codigo_eol__in=codigos,
+            edicao__status=StatusEdicao.ATIVA,
+            edicao__inscricoes_inicio__lte=hoje,
+            edicao__data_fim__gte=hoje,
+        )
+        escolhidas: dict[str, Inscricao] = {}
+        for inscricao in encontradas:
+            atual = escolhidas.get(inscricao.codigo_eol)
+            if atual is None or _prefere_inscricao(inscricao, atual):
+                escolhidas[inscricao.codigo_eol] = inscricao
+        return escolhidas
 
     def listar(self, **filtros: object) -> QuerySet[Inscricao]:
         """Lista inscrições aplicando os filtros da tela de listagem."""
@@ -361,7 +478,7 @@ class InscricaoService:
             .distinct()
             .order_by("nome_polo")
         )
-        
+
     def listar_historico(self, inscricao: Inscricao) -> list[dict[str, Any]]:
         """Lista o histórico consolidado de alterações de uma inscrição existente."""
         return HistoricoAlteracoesService.listar_por_objeto(
@@ -410,4 +527,4 @@ class InscricaoService:
             campos_ignorados=self.CAMPOS_IGNORADOS_HISTORICO_INSCRICAO,
             labels_customizados=self.LABELS_HISTORICO_INSCRICAO,
             metadados_alvo_fallback={"inscricao_uuid": uuid_normalizado},
-        )        
+        )
