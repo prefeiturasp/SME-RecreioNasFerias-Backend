@@ -99,11 +99,12 @@ def test_listar_tipos_escola_envia_requisicao_esperada(
 def test_listar_tipos_escola_rejeita_resposta_invalida(settings: Any) -> None:
     """Rejeita catálogo de tipos de escola fora do formato de lista."""
     _configurar_ambiente(settings)
+    client = EolClient(
+        session=FakeSession(FakeResponse(status_code=200, data={}))
+    )
 
     with pytest.raises(EolContratoError):
-        EolClient(
-            session=FakeSession(FakeResponse(status_code=200, data={}))
-        ).listar_tipos_escola()
+        client.listar_tipos_escola()
 
 
 def test_listar_dres_envia_requisicao_esperada(settings: Any) -> None:
@@ -141,11 +142,11 @@ def test_listar_dres_envia_requisicao_esperada(settings: Any) -> None:
 def test_listar_dres_rejeita_resposta_invalida(settings: Any) -> None:
     """Rejeita catálogo de DREs fora do formato de lista."""
     _configurar_ambiente(settings)
+    response = FakeResponse(status_code=200, data={})
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolContratoError):
-        EolClient(
-            session=FakeSession(FakeResponse(status_code=200, data={}))
-        ).listar_dres()
+        client.listar_dres()
 
 
 def test_listar_todas_unidades_envia_requisicao_esperada(
@@ -189,6 +190,69 @@ def test_listar_todas_unidades_ignora_itens_nao_dicionarios(
     dados = EolClient(session=FakeSession(response)).listar_todas_unidades()
 
     assert dados == [{"codigoEscola": TEST_EOL}, {"codigoEscola": "121000"}]
+
+
+def test_listar_unidades_por_dre_envia_requisicao_esperada(
+    settings: Any,
+) -> None:
+    """Consulta o catálogo rápido por DRE e filtra itens inválidos."""
+    _configurar_ambiente(settings)
+    response = FakeResponse(
+        status_code=200,
+        data=[
+            {
+                "codigoUe": "000256",
+                "nomeUe": "Wilma Alvarenga de Oliveira",
+                "codigoIntegracao": "162200000650000",
+            },
+            "item-invalido",
+        ],
+    )
+    session = FakeSession(response)
+
+    dados = EolClient(session=session).listar_unidades_por_dre(" 108200 ")
+
+    assert dados == [
+        {
+            "codigoUe": "000256",
+            "nomeUe": "Wilma Alvarenga de Oliveira",
+            "codigoIntegracao": "162200000650000",
+        }
+    ]
+    assert session.request_args == {
+        "method": "GET",
+        "url": (
+            "https://eol.exemplo.gov.br/api/DREs/108200/"
+            "unidades/codigo-integracao"
+        ),
+        "headers": {"x-api-eol-key": "api-key"},
+        "timeout": (5, 60),
+    }
+
+
+def test_listar_unidades_por_dre_rejeita_resposta_que_nao_seja_lista(
+    settings: Any,
+) -> None:
+    """Rejeita resposta do catálogo da DRE fora do formato de lista."""
+    _configurar_ambiente(settings)
+    response = FakeResponse(status_code=200, data={"unidades": []})
+    client = EolClient(session=FakeSession(response))
+
+    with pytest.raises(EolContratoError):
+        client.listar_unidades_por_dre("108200")
+
+
+def test_listar_unidades_por_dre_rejeita_falha_http(settings: Any) -> None:
+    """Traduz falhas HTTP do catálogo por DRE para indisponibilidade."""
+    _configurar_ambiente(settings)
+    response = FakeResponse(
+        status_code=503,
+        data={"detail": "catálogo indisponível"},
+    )
+    client = EolClient(session=FakeSession(response))
+
+    with pytest.raises(EolIndisponivelError, match="catálogo indisponível"):
+        client.listar_unidades_por_dre("108200")
 
 
 def test_obter_dados_unidade_retorna_payload_bruto(settings: Any) -> None:
@@ -243,9 +307,10 @@ def test_obter_cargos_rejeita_404(settings: Any) -> None:
     """Trata HTTP 404 como indisponibilidade da integração."""
     _configurar_ambiente(settings)
     session = FakeSession(FakeResponse(status_code=404, data={}))
+    client = EolClient(session=session)
 
     with pytest.raises(EolIndisponivelError) as erro:
-        EolClient(session=session).obter_cargos()
+        client.obter_cargos()
 
     assert erro.value.status_code == 404
 
@@ -256,9 +321,10 @@ def test_obter_cargos_rejeita_resposta_que_nao_seja_lista(
     """Rejeita respostas da EOL fora do contrato de lista JSON."""
     _configurar_ambiente(settings)
     session = FakeSession(FakeResponse(status_code=200, data={}))
+    client = EolClient(session=session)
 
     with pytest.raises(EolContratoError):
-        EolClient(session=session).obter_cargos()
+        client.obter_cargos()
 
 
 def test_obter_cargos_ignora_itens_que_nao_sejam_objetos(
@@ -320,22 +386,22 @@ def test_client_falha_sem_configuracao(settings: Any) -> None:
     """Impede a consulta sem URL e chave configuradas."""
     settings.AUTH_API_BASE_URL = ""
     settings.AUTH_API_EOL_KEY = ""
+    response = FakeResponse(status_code=200, data=[])
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolConfigError):
-        EolClient(
-            session=FakeSession(FakeResponse(status_code=200, data=[]))
-        ).listar_todas_unidades()
+        client.listar_todas_unidades()
 
 
 def test_client_falha_sem_chave_eol(settings: Any) -> None:
     """Impede consulta quando somente a chave EOL está ausente."""
     _configurar_ambiente(settings)
     settings.AUTH_API_EOL_KEY = ""
+    response = FakeResponse(status_code=200, data=[])
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolConfigError):
-        EolClient(
-            session=FakeSession(FakeResponse(status_code=200, data=[]))
-        ).listar_dres()
+        client.listar_dres()
 
 
 def test_client_mapeia_erro_de_rede_para_indisponibilidade(
@@ -343,11 +409,12 @@ def test_client_mapeia_erro_de_rede_para_indisponibilidade(
 ) -> None:
     """Converte erros de rede em indisponibilidade da integração."""
     _configurar_ambiente(settings)
+    client = EolClient(
+        session=FakeSession(requests.RequestException("falha de rede"))
+    )
 
     with pytest.raises(EolIndisponivelError):
-        EolClient(
-            session=FakeSession(requests.RequestException("falha de rede"))
-        ).listar_todas_unidades()
+        client.listar_todas_unidades()
 
 
 def test_client_mapeia_5xx_para_indisponibilidade(settings: Any) -> None:
@@ -355,9 +422,10 @@ def test_client_mapeia_5xx_para_indisponibilidade(settings: Any) -> None:
     _configurar_ambiente(settings)
 
     response = FakeResponse(status_code=503, data={"detail": "indisponivel"})
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolIndisponivelError, match="indisponivel"):
-        EolClient(session=FakeSession(response)).listar_todas_unidades()
+        client.listar_todas_unidades()
 
 
 def test_client_rejeita_json_invalido(settings: Any) -> None:
@@ -365,9 +433,10 @@ def test_client_rejeita_json_invalido(settings: Any) -> None:
     _configurar_ambiente(settings)
 
     response = FakeResponse(status_code=200, data=ValueError("json invalido"))
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolContratoError):
-        EolClient(session=FakeSession(response)).listar_todas_unidades()
+        client.listar_todas_unidades()
 
 
 def test_client_rejeita_lista_inesperada_em_unidades(settings: Any) -> None:
@@ -375,9 +444,10 @@ def test_client_rejeita_lista_inesperada_em_unidades(settings: Any) -> None:
     _configurar_ambiente(settings)
 
     response = FakeResponse(status_code=200, data={"unidades": []})
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolContratoError):
-        EolClient(session=FakeSession(response)).listar_todas_unidades()
+        client.listar_todas_unidades()
 
 
 def test_client_rejeita_dados_inesperados_na_unidade(settings: Any) -> None:
@@ -385,20 +455,20 @@ def test_client_rejeita_dados_inesperados_na_unidade(settings: Any) -> None:
     _configurar_ambiente(settings)
 
     response = FakeResponse(status_code=200, data=[{"nome": "EMEF"}])
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolContratoError):
-        EolClient(session=FakeSession(response)).obter_dados_unidade(TEST_EOL)
+        client.obter_dados_unidade(TEST_EOL)
 
 
 def test_client_rejeita_dados_inesperados_no_cargo(settings: Any) -> None:
     """Rejeita resposta de funcionários que não seja uma lista."""
     _configurar_ambiente(settings)
     response = FakeResponse(status_code=200, data={}, content=b"{}")
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolContratoError):
-        EolClient(session=FakeSession(response)).obter_funcionarios_por_cargo(
-            TEST_EOL, TEST_CARGO
-        )
+        client.obter_funcionarios_por_cargo(TEST_EOL, TEST_CARGO)
 
 
 def test_client_retorna_vazio_para_corpo_sem_conteudo(settings: Any) -> None:
@@ -417,9 +487,10 @@ def test_client_extrai_texto_de_erro_nao_json(settings: Any) -> None:
     """Usa o texto da resposta quando o erro HTTP não contém JSON."""
     _configurar_ambiente(settings)
     response = FakeResponse(status_code=500, data=ValueError(), text=" falha ")
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolIndisponivelError, match="falha"):
-        EolClient(session=FakeSession(response)).listar_dres()
+        client.listar_dres()
 
 
 def test_client_usa_mensagem_generica_para_erro_sem_campo_conhecido(
@@ -428,9 +499,10 @@ def test_client_usa_mensagem_generica_para_erro_sem_campo_conhecido(
     """Usa contexto quando o JSON de erro não possui mensagem conhecida."""
     _configurar_ambiente(settings)
     response = FakeResponse(status_code=500, data={"codigo": 500})
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolIndisponivelError, match="listar DREs"):
-        EolClient(session=FakeSession(response)).listar_dres()
+        client.listar_dres()
 
 
 def test_client_extrai_mensagem_de_campo_generico_de_erro(
@@ -439,9 +511,10 @@ def test_client_extrai_mensagem_de_campo_generico_de_erro(
     """Extrai texto de um campo não padronizado da resposta de erro."""
     _configurar_ambiente(settings)
     response = FakeResponse(status_code=500, data={"codigo": "falha"})
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolIndisponivelError, match="falha"):
-        EolClient(session=FakeSession(response)).listar_dres()
+        client.listar_dres()
 
 
 def test_client_extrai_mensagem_quando_erro_e_texto_json(
@@ -453,14 +526,13 @@ def test_client_extrai_mensagem_quando_erro_e_texto_json(
         status_code=601,
         data="Os códigos dos Alunos são obrigatórios.",
     )
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(
         EolIndisponivelError,
         match="Os códigos dos Alunos são obrigatórios.",
     ):
-        EolClient(session=FakeSession(response)).listar_alunos(
-            TEST_CODIGO_ALUNO
-        )
+        client.listar_alunos(TEST_CODIGO_ALUNO)
 
 
 def test_listar_alunos_envia_requisicao_esperada(settings: Any) -> None:
@@ -525,11 +597,11 @@ def test_obter_informacoes_aluno_retorna_none_para_404(
 def test_listar_alunos_rejeita_resposta_invalida(settings: Any) -> None:
     """Rejeita consulta de aluno cujo corpo não é uma lista."""
     _configurar_ambiente(settings)
+    response = FakeResponse(status_code=200, data={})
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolContratoError):
-        EolClient(
-            session=FakeSession(FakeResponse(status_code=200, data={}))
-        ).listar_alunos(TEST_CODIGO_ALUNO)
+        client.listar_alunos(TEST_CODIGO_ALUNO)
 
 
 def test_listar_alunos_ignora_itens_nao_dicionarios(settings: Any) -> None:
@@ -551,21 +623,21 @@ def test_listar_alunos_falha_sem_configuracao(settings: Any) -> None:
     """Impede a consulta de aluno sem URL e chave configuradas."""
     settings.AUTH_API_BASE_URL = ""
     settings.AUTH_API_EOL_KEY = ""
+    response = FakeResponse(status_code=200, data=[])
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolConfigError):
-        EolClient(
-            session=FakeSession(FakeResponse(status_code=200, data=[]))
-        ).listar_alunos(TEST_CODIGO_ALUNO)
+        client.listar_alunos(TEST_CODIGO_ALUNO)
 
 
 def test_listar_alunos_mapeia_erro_de_rede(settings: Any) -> None:
     """Converte falha de rede da consulta de aluno em indisponibilidade."""
     _configurar_ambiente(settings)
+    erro_rede = requests.RequestException("falha de rede")
+    client = EolClient(session=FakeSession(erro_rede))
 
     with pytest.raises(EolIndisponivelError):
-        EolClient(
-            session=FakeSession(requests.RequestException("falha de rede"))
-        ).listar_alunos(TEST_CODIGO_ALUNO)
+        client.listar_alunos(TEST_CODIGO_ALUNO)
 
 
 def test_obter_informacoes_aluno_retorna_payload_bruto(
@@ -597,13 +669,14 @@ def test_obter_informacoes_aluno_rejeita_resposta_invalida(
 ) -> None:
     """Rejeita ficha cujo corpo não é um objeto."""
     _configurar_ambiente(settings)
+    response = FakeResponse(
+        status_code=200,
+        data=[{"nomeMae": "Maria"}],
+    )
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolContratoError):
-        EolClient(
-            session=FakeSession(
-                FakeResponse(status_code=200, data=[{"nomeMae": "Maria"}])
-            )
-        ).obter_informacoes_aluno(TEST_CODIGO_ALUNO)
+        client.obter_informacoes_aluno(TEST_CODIGO_ALUNO)
 
 
 def test_obter_informacoes_aluno_mapeia_erro_de_rede(
@@ -611,11 +684,11 @@ def test_obter_informacoes_aluno_mapeia_erro_de_rede(
 ) -> None:
     """Converte falha de rede da ficha em indisponibilidade."""
     _configurar_ambiente(settings)
+    erro_rede = requests.RequestException("falha de rede")
+    client = EolClient(session=FakeSession(erro_rede))
 
     with pytest.raises(EolIndisponivelError):
-        EolClient(
-            session=FakeSession(requests.RequestException("falha de rede"))
-        ).obter_informacoes_aluno(TEST_CODIGO_ALUNO)
+        client.obter_informacoes_aluno(TEST_CODIGO_ALUNO)
 
 
 def test_listar_alunos_por_cpf_responsavel_envia_requisicao_esperada(
@@ -676,11 +749,11 @@ def test_listar_alunos_por_cpf_responsavel_rejeita_resposta_invalida(
 ) -> None:
     """Rejeita consulta de responsável cujo corpo não é uma lista."""
     _configurar_ambiente(settings)
+    response = FakeResponse(status_code=200, data={})
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolContratoError):
-        EolClient(
-            session=FakeSession(FakeResponse(status_code=200, data={}))
-        ).listar_alunos_por_cpf_responsavel(TEST_CPF_RESPONSAVEL)
+        client.listar_alunos_por_cpf_responsavel(TEST_CPF_RESPONSAVEL)
 
 
 def test_listar_alunos_por_cpf_responsavel_ignora_itens_nao_dicionarios(
@@ -706,11 +779,11 @@ def test_listar_alunos_por_cpf_responsavel_falha_sem_configuracao(
     """Impede a consulta por CPF sem URL e chave configuradas."""
     settings.AUTH_API_BASE_URL = ""
     settings.AUTH_API_EOL_KEY = ""
+    response = FakeResponse(status_code=200, data=[])
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolConfigError):
-        EolClient(
-            session=FakeSession(FakeResponse(status_code=200, data=[]))
-        ).listar_alunos_por_cpf_responsavel(TEST_CPF_RESPONSAVEL)
+        client.listar_alunos_por_cpf_responsavel(TEST_CPF_RESPONSAVEL)
 
 
 def test_listar_alunos_por_cpf_responsavel_mapeia_erro_de_rede(
@@ -718,11 +791,11 @@ def test_listar_alunos_por_cpf_responsavel_mapeia_erro_de_rede(
 ) -> None:
     """Converte falha de rede da consulta por CPF em indisponibilidade."""
     _configurar_ambiente(settings)
+    erro_rede = requests.RequestException("falha de rede")
+    client = EolClient(session=FakeSession(erro_rede))
 
     with pytest.raises(EolIndisponivelError):
-        EolClient(
-            session=FakeSession(requests.RequestException("falha de rede"))
-        ).listar_alunos_por_cpf_responsavel(TEST_CPF_RESPONSAVEL)
+        client.listar_alunos_por_cpf_responsavel(TEST_CPF_RESPONSAVEL)
 
 
 def test_obter_dados_turma_envia_requisicao_esperada(settings: Any) -> None:
@@ -766,13 +839,14 @@ def test_obter_dados_turma_retorna_none_para_404(settings: Any) -> None:
 def test_obter_dados_turma_rejeita_resposta_invalida(settings: Any) -> None:
     """Rejeita dados da turma cujo corpo não é um objeto."""
     _configurar_ambiente(settings)
+    response = FakeResponse(
+        status_code=200,
+        data=[{"nomeTurma": "7C"}],
+    )
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolContratoError):
-        EolClient(
-            session=FakeSession(
-                FakeResponse(status_code=200, data=[{"nomeTurma": "7C"}])
-            )
-        ).obter_dados_turma(TEST_CODIGO_TURMA)
+        client.obter_dados_turma(TEST_CODIGO_TURMA)
 
 
 def _servidor_bruto() -> dict[str, Any]:
@@ -859,53 +933,57 @@ def test_obter_dados_servidor_rejeita_resposta_invalida(
     """Rejeita dados do servidor cujo corpo não é um objeto."""
     _configurar_ambiente(settings)
 
-    with pytest.raises(EolContratoError):
-        EolClient(
-            session=FakeSession(
-                FakeResponse(
-                    status_code=200,
-                    data=[{"rf": TEST_RF_SERVIDOR}],
-                    content=b"[]",
-                )
+    client = EolClient(
+        session=FakeSession(
+            FakeResponse(
+                status_code=200,
+                data=[{"rf": TEST_RF_SERVIDOR}],
+                content=b"[]",
             )
-        ).obter_dados_servidor(TEST_RF_SERVIDOR)
+        )
+    )
+
+    with pytest.raises(EolContratoError):
+        client.obter_dados_servidor(TEST_RF_SERVIDOR)
 
 
 def test_obter_dados_servidor_rejeita_json_invalido(settings: Any) -> None:
     """Rejeita resposta 200 sem JSON válido."""
     _configurar_ambiente(settings)
 
-    with pytest.raises(EolContratoError):
-        EolClient(
-            session=FakeSession(
-                FakeResponse(
-                    status_code=200,
-                    data=ValueError("json invalido"),
-                    content=b"nao-json",
-                )
+    client = EolClient(
+        session=FakeSession(
+            FakeResponse(
+                status_code=200,
+                data=ValueError("json invalido"),
+                content=b"nao-json",
             )
-        ).obter_dados_servidor(TEST_RF_SERVIDOR)
+        )
+    )
+
+    with pytest.raises(EolContratoError):
+        client.obter_dados_servidor(TEST_RF_SERVIDOR)
 
 
 def test_obter_dados_servidor_falha_sem_configuracao(settings: Any) -> None:
     """Impede a consulta do servidor sem URL e chave configuradas."""
     settings.AUTH_API_BASE_URL = ""
     settings.AUTH_API_EOL_KEY = ""
+    response = FakeResponse(status_code=200, data={})
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolConfigError):
-        EolClient(
-            session=FakeSession(FakeResponse(status_code=200, data={}))
-        ).obter_dados_servidor(TEST_RF_SERVIDOR)
+        client.obter_dados_servidor(TEST_RF_SERVIDOR)
 
 
 def test_obter_dados_servidor_mapeia_erro_de_rede(settings: Any) -> None:
     """Converte falha de rede da consulta do servidor em indisponibilidade."""
     _configurar_ambiente(settings)
+    erro_rede = requests.RequestException("falha de rede")
+    client = EolClient(session=FakeSession(erro_rede))
 
     with pytest.raises(EolIndisponivelError):
-        EolClient(
-            session=FakeSession(requests.RequestException("falha de rede"))
-        ).obter_dados_servidor(TEST_RF_SERVIDOR)
+        client.obter_dados_servidor(TEST_RF_SERVIDOR)
 
 
 def test_obter_dados_servidor_mapeia_5xx_para_indisponibilidade(
@@ -914,8 +992,7 @@ def test_obter_dados_servidor_mapeia_5xx_para_indisponibilidade(
     """Converte erro HTTP 5xx da consulta do servidor em indisponibilidade."""
     _configurar_ambiente(settings)
     response = FakeResponse(status_code=503, data={"detail": "indisponivel"})
+    client = EolClient(session=FakeSession(response))
 
     with pytest.raises(EolIndisponivelError, match="indisponivel"):
-        EolClient(session=FakeSession(response)).obter_dados_servidor(
-            TEST_RF_SERVIDOR
-        )
+        client.obter_dados_servidor(TEST_RF_SERVIDOR)

@@ -51,6 +51,12 @@ class EolEscolasClient(Protocol):
     def listar_todas_unidades(self) -> list[dict[str, Any]]:
         """Devolve a lista bruta de unidades escolares."""
 
+    def listar_unidades_por_dre(
+        self,
+        codigo_dre: str,
+    ) -> list[dict[str, Any]]:
+        """Devolve unidades brutas vinculadas a uma DRE."""
+
     def obter_dados_unidade(self, codigo_eol: str) -> dict[str, Any] | None:
         """Devolve os dados brutos de uma unidade ou ``None``."""
 
@@ -129,6 +135,46 @@ class EolAdapter(EolPort):
         """Normaliza o catálogo bruto de unidades em contratos tipados."""
         unidades = self.client.listar_todas_unidades()
         return tuple(self._normalizar_unidade(u) for u in unidades)
+
+    def listar_unidades_por_dre(
+        self,
+        codigo_dre: str,
+    ) -> tuple[UnidadeEol, ...]:
+        """Lista unidades da DRE e consulta os detalhes de cada uma."""
+        codigo = self._texto(codigo_dre)
+        payloads = self.client.listar_unidades_por_dre(codigo)
+        unidades = tuple(
+            self._normalizar_unidade_dre(item, codigo)
+            for item in payloads
+            if self._texto(
+                item.get(
+                    "codigoUe",
+                    item.get("codigoEol", item.get("codigoEscola")),
+                )
+            )
+        )
+        if not unidades:
+            return ()
+
+        trabalhadores = min(self.max_workers, len(unidades))
+        enriquecidas: list[UnidadeEol] = []
+        with ThreadPoolExecutor(max_workers=trabalhadores) as executor:
+            futuros = {
+                executor.submit(
+                    self._enriquecer_unidade_da_dre,
+                    unidade,
+                ): unidade
+                for unidade in unidades
+            }
+            for futuro in as_completed(futuros):
+                enriquecidas.append(futuro.result())
+
+        enriquecidas.sort(
+            key=lambda unidade: (
+                unidade.nome_escola.casefold(), unidade.codigo_eol
+            )
+        )
+        return tuple(enriquecidas)
 
     def listar_cargos(self) -> list[dict[str, Any]] | None:
         """Lista o catálogo bruto de cargos da integração EOL."""
@@ -416,6 +462,64 @@ class EolAdapter(EolPort):
             nome_dre=self._texto(payload.get("nomeDRE")),
             sigla_dre=self._texto(payload.get("siglaDRE")),
             codigo_dre=self._texto(payload.get("codigoDRE")),
+        )
+
+    def _normalizar_unidade_dre(
+        self,
+        payload: dict[str, Any],
+        codigo_dre: str,
+    ) -> UnidadeEol:
+        """Normaliza o catálogo CoreSSO usado pela consulta por DRE."""
+        return UnidadeEol(
+            codigo_eol=self._texto(
+                payload.get(
+                    "codigoUe",
+                    payload.get("codigoEol", payload.get("codigoEscola")),
+                )
+            ),
+            nome_escola=self._texto(
+                payload.get(
+                    "nomeUe",
+                    payload.get(
+                        "nomeOficial",
+                        payload.get(
+                            "nomeNaoOficial",
+                            payload.get("nomeEscola"),
+                        ),
+                    ),
+                )
+            ),
+            sigla_tipo_escola=self._texto(
+                payload.get("siglaTipoEscola")
+            ),
+            nome_dre=self._texto(
+                payload.get("nomeDre", payload.get("nomeDRE"))
+            ),
+            sigla_dre=self._texto(
+                payload.get("siglaDre", payload.get("siglaDRE"))
+            ),
+            codigo_dre=self._texto(
+                payload.get("codigoDre", payload.get("codigoDRE"))
+            ) or codigo_dre,
+        )
+
+    def _enriquecer_unidade_da_dre(
+        self,
+        unidade: UnidadeEol,
+    ) -> UnidadeEol:
+        """Prefere os dados detalhados da EOL ao catálogo CoreSSO."""
+        dados = self.obter_dados_unidade(unidade.codigo_eol)
+        if dados is None:
+            return unidade
+        return UnidadeEol(
+            codigo_eol=dados.codigo_eol or unidade.codigo_eol,
+            nome_escola=dados.nome or unidade.nome_escola,
+            sigla_tipo_escola=(
+                dados.sigla_tipo_escola or unidade.sigla_tipo_escola
+            ),
+            nome_dre=dados.nome_dre or unidade.nome_dre,
+            sigla_dre=dados.sigla_dre or unidade.sigla_dre,
+            codigo_dre=dados.codigo_dre or unidade.codigo_dre,
         )
 
     def _normalizar_aluno(self, payload: dict[str, Any]) -> AlunoEol:

@@ -26,7 +26,6 @@ VISUALIZACAO_POLOS = frozenset(
         "GESTOR_POLO",
     }
 )
-CONSULTA_DRES = VISUALIZACAO_POLOS | {"USUARIO_UE"}
 VISUALIZACAO_EDICOES = frozenset(
     {
         "ADMINISTRADOR_COCEU",
@@ -95,13 +94,6 @@ CASOS_ACESSO = [
         "DELETE",
         ADMINISTRADOR_DICEU,
         id="polos-excluir",
-    ),
-    pytest.param(
-        PoloViewSet,
-        "dres",
-        "GET",
-        CONSULTA_DRES,
-        id="polos-consultar-dres",
     ),
     pytest.param(
         PoloViewSet,
@@ -330,14 +322,6 @@ CASOS_ACESSO = [
 ]
 
 CASOS_ACOES_CUSTOMIZADAS = [
-    pytest.param(
-        PoloViewSet,
-        "dres",
-        "GET",
-        "visualizar_dres",
-        "visualizar_polos",
-        id="polos-dres-permissao-propria",
-    ),
     pytest.param(
         PoloViewSet,
         "obter_dados_da_unidade_pelo_codigo_eol",
