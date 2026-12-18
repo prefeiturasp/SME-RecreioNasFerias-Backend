@@ -20,8 +20,9 @@ from rest_framework.response import Response
 from apps.core.utils.paginacao_customizada import PaginacaoCustomizada
 from apps.inscricoes.exceptions import InscricaoExistenteError
 from apps.inscricoes.api.serializers import (
-InscricaoDetalheSerializer,
+    EstudanteCpfSerializer,
     InscricaoCadastroSerializer,
+    InscricaoDetalheSerializer,
     InscricaoHistoricoSerializer,
     InscricaoListagemSerializer,
     ParticipanteRedeSerializer,
@@ -320,7 +321,7 @@ class InscricaoViewSet(viewsets.ModelViewSet):
         return Response(ParticipanteRedeSerializer(participante).data)
 
     @extend_schema(
-        summary="Consulta participante da rede pelo CPF do responsável",
+        summary="Lista os estudantes do CPF do responsável",
         parameters=[
             OpenApiParameter(
                 name="cpf",
@@ -330,7 +331,10 @@ class InscricaoViewSet(viewsets.ModelViewSet):
             )
         ],
         responses={
-            200: ParticipanteRedeSerializer,
+            200: EstudanteCpfSerializer(many=True),
+            400: OpenApiResponse(
+                description="CPF ausente ou sem estudante na EOL."
+            ),
             500: OpenApiResponse(description="Erro de configuração da EOL."),
             502: OpenApiResponse(description="Falha na integração com a EOL."),
         },
@@ -343,10 +347,12 @@ class InscricaoViewSet(viewsets.ModelViewSet):
         url_name="participante-cpf",
     )
     def participante_cpf(self, request: Request) -> Response:
-        """Devolve o participante enriquecido a partir do CPF."""
+        """Devolve os estudantes distintos e a situação da inscrição."""
         try:
-            participante = self.service_class().consultar_participante_por_cpf(
-                request.query_params.get("cpf")
+            estudantes = (
+                self.service_class().listar_estudantes_por_cpf_responsavel(
+                    request.query_params.get("cpf")
+                )
             )
         except EolConfigError as exc:
             return Response(
@@ -358,7 +364,7 @@ class InscricaoViewSet(viewsets.ModelViewSet):
                 {"detalhe": str(exc)},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
-        return Response(ParticipanteRedeSerializer(participante).data)
+        return Response(EstudanteCpfSerializer(estudantes, many=True).data)
 
     @extend_schema(
         summary="Verifica inscrição pelo CPF do participante na edição vigente",
