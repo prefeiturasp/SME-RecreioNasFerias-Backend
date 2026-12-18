@@ -37,6 +37,14 @@ class StatusInscricao(models.TextChoices):
     CANCELADA = "CANCELADA", "Cancelada"
 
 
+class SituacaoInscricaoEstudante(models.TextChoices):
+    """Situação do estudante na edição vigente, para a escolha por CPF."""
+
+    DISPONIVEL = "DISPONIVEL", "Disponível para inscrição"
+    RASCUNHO = "RASCUNHO", "Inscrição Rascunho"
+    REALIZADA = "REALIZADA", "Inscrição realizada"
+
+
 class Deficiencias(models.TextChoices):
     """Tipos de deficiências que um participante pode ter."""
 
