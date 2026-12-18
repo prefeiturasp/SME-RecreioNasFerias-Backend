@@ -57,9 +57,8 @@ class Inscricao(ModeloAtualizavel):
     ## Campos exclusivos para participantes migrantes
 
     participante_migrante_sem_cpf = models.BooleanField(
-        null=True,
         blank=True,
-        default=None,
+        default=False,
         verbose_name="Participante migrante sem CPF?",
     )
 
