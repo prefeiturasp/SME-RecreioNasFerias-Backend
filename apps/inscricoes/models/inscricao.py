@@ -53,6 +53,25 @@ class Inscricao(ModeloAtualizavel):
         default="",
         verbose_name="Grupo",
     )
+
+    ## Campos exclusivos para participantes migrantes
+
+    participante_migrante_sem_cpf = models.BooleanField(
+        null=True,
+        blank=True,
+        default=None,
+        verbose_name="Participante migrante sem CPF?",
+    )
+
+    registro_nacional_migratorio = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+        verbose_name="Registro Nacional Migratório",
+    )
+
+    ## Fim dos campos exclusivos para participantes migrantes
+
     codigo_eol = models.CharField(
         max_length=50, blank=True, default="", verbose_name="Código EOL"
     )
