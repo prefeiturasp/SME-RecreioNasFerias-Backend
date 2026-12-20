@@ -113,7 +113,13 @@ def inscricao_eh_completa(inscricao: object) -> bool:
         campos_grupo = CAMPOS_GRUPO_EXTERNO
     else:
         return False
-    if not _preenchido(getattr(inscricao, campo_identificador, None)):
+    participante_migrante_sem_cpf = getattr(
+        inscricao, "participante_migrante_sem_cpf", False
+    )
+    if not (
+        tipo == TipoEstudante.ESTUDANTE_EXTERNO
+        and participante_migrante_sem_cpf
+    ) and not _preenchido(getattr(inscricao, campo_identificador, None)):
         return False
     if getattr(inscricao, "pode_ir_embora_sozinho", None) is not True and (
         not _preenchido(getattr(inscricao, "responsavel_retirada", None))

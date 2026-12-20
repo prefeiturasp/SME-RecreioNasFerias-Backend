@@ -155,6 +155,19 @@ def test_completude_exige_cpf_participante_de_externo(
     assert inscricao_eh_completa(inscricao) is False
 
 
+def test_completude_de_migrante_sem_cpf_nao_exige_cpf_participante(
+    inscricao_completa_factory,
+) -> None:
+    """Migrante sem CPF completa quando os demais campos estão preenchidos."""
+    inscricao = inscricao_completa_factory(
+        cpf_participante="",
+        participante_migrante_sem_cpf=True,
+    )
+
+    assert inscricao_eh_completa(inscricao) is True
+    assert inscricao.status == StatusInscricao.COMPLETA
+
+
 def test_valida_grupos_de_rede_e_aceita_grupo_maior(
     inscricao_completa_factory,
 ) -> None:
