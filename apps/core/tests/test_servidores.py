@@ -530,3 +530,68 @@ def test_cadastro_exige_permissao_de_criar(
 
     assert response.status_code == status.HTTP_403_FORBIDDEN
     assert response.data == {"detalhe": DETALHE_SEM_PERMISSAO}
+
+
+def test_consulta_e_atualiza_perfil_do_servidor(
+    cliente_autenticado: APIClient,
+) -> None:
+    servidor = UsuarioFactory.create(
+        nome_completo="Ana Silva",
+        email="ana@example.org",
+        cpf="12345678901",
+        unidade_lotacao="COCEU",
+        cargo_permitido=CargoPermitidoFactory.create(),
+    )
+    servidor.groups.add(Group.objects.get(name="ADMINISTRADOR_COCEU"))
+    url = f"{URL_USUARIOS}{servidor.uuid}/"
+
+    consulta = cliente_autenticado.get(url)
+    assert consulta.status_code == status.HTTP_200_OK
+    assert consulta.data["uuid"] == str(servidor.uuid)
+    assert consulta.data["perfis"][0]["codigo"] == "ADMINISTRADOR_COCEU"
+
+    resposta = cliente_autenticado.put(
+        url,
+        {"tipo_perfil": "GESTOR_DICEU", "rf": "1111111", "cpf": "00000000000"},
+        format="json",
+    )
+
+    assert resposta.status_code == status.HTTP_200_OK
+    assert resposta.data == {
+        **consulta.data,
+        "perfis": [{"codigo": "GESTOR_DICEU", "nome": "Gestor DICEU"}],
+    }
+    servidor = Usuario.objects.get(pk=servidor.pk)
+    assert servidor.has_perm("core.visualizar_usuarios")
+    assert not servidor.has_perm("core.editar_usuarios")
+
+
+@pytest.mark.parametrize("dados", [{}, {"tipo_perfil": "INVALIDO"}])
+def test_atualizacao_rejeita_perfil_invalido(
+    cliente_autenticado: APIClient, dados: dict[str, str]
+) -> None:
+    servidor = UsuarioFactory.create()
+    servidor.groups.add(Group.objects.get(name="GESTOR_DICEU"))
+
+    resposta = cliente_autenticado.patch(
+        f"{URL_USUARIOS}{servidor.uuid}/", dados, format="json"
+    )
+
+    assert resposta.status_code == status.HTTP_400_BAD_REQUEST
+    assert list(servidor.groups.values_list("name", flat=True)) == [
+        "GESTOR_DICEU"
+    ]
+
+
+def test_atualizacao_exige_permissao_de_editar(
+    cliente_com_permissao_de_consulta: APIClient,
+) -> None:
+    servidor = UsuarioFactory.create()
+
+    resposta = cliente_com_permissao_de_consulta.put(
+        f"{URL_USUARIOS}{servidor.uuid}/",
+        {"tipo_perfil": "GESTOR_DICEU"},
+        format="json",
+    )
+
+    assert resposta.status_code == status.HTTP_403_FORBIDDEN

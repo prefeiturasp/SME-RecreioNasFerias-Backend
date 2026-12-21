@@ -81,6 +81,21 @@ class UsuarioCadastroSerializer(serializers.Serializer):
     tipo_perfil = serializers.ChoiceField(choices=TIPOS_PERFIL)
 
 
+class UsuarioAtualizacaoSerializer(UsuarioListagemSerializer):
+    """Permite alterar o perfil de acesso do servidor."""
+
+    tipo_perfil = serializers.ChoiceField(
+        choices=TIPOS_PERFIL, write_only=True
+    )
+
+    class Meta:
+        """Mantém os dados cadastrais somente para leitura."""
+
+        model = Usuario
+        fields = (*UsuarioListagemSerializer.Meta.fields, "tipo_perfil")
+        read_only_fields = UsuarioListagemSerializer.Meta.read_only_fields
+
+
 class CargoConsultaSerializer(serializers.Serializer):
     """Cargo exibido a partir da consulta do servidor na EOL."""
 
