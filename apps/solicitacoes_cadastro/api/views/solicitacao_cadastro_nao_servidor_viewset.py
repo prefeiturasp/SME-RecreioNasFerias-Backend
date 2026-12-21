@@ -4,7 +4,9 @@ import logging
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from drf_spectacular.utils import (
+    OpenApiParameter,
     OpenApiResponse,
+    OpenApiTypes,
     extend_schema,
     extend_schema_view,
 )
@@ -43,6 +45,40 @@ logger = logging.getLogger(__name__)
     list=extend_schema(
         summary="Lista solicitações de não servidores",
         tags=["Solicitações de cadastro"],
+        parameters=[
+            OpenApiParameter(
+                name="nome",
+                type=OpenApiTypes.STR,
+                description="Filtra pelo nome completo do solicitante.",
+                required=False,
+            ),
+            OpenApiParameter(
+                name="status",
+                type=OpenApiTypes.STR,
+                description="Filtra pelo status da solicitação.",
+                required=False,
+            ),
+            OpenApiParameter(
+                name="dre_codigo",
+                type=OpenApiTypes.STR,
+                description="Filtra pelo código da DRE.",
+                required=False,
+            ),
+            OpenApiParameter(
+                name="unidade_codigo",
+                type=OpenApiTypes.STR,
+                description="Filtra pelo código EOL da unidade.",
+                required=False,
+            ),
+            OpenApiParameter(
+                name="data_solicitacao",
+                type=OpenApiTypes.DATE,
+                description=(
+                    "Filtra pela data de criação no formato YYYY-MM-DD."
+                ),
+                required=False,
+            ),
+        ],
     ),
     create=extend_schema(
         summary="Solicita cadastro de não servidor",
@@ -121,6 +157,18 @@ class SolicitacaoCadastroNaoServidorViewSet(
 
     def get_queryset(self):
         """Obtém a fila pelo service do domínio."""
+        if self.action == "list":
+            return self.service_class.listar(
+                nome=self.request.query_params.get("nome"),
+                status=self.request.query_params.get("status"),
+                dre_codigo=self.request.query_params.get("dre_codigo"),
+                unidade_codigo=self.request.query_params.get(
+                    "unidade_codigo"
+                ),
+                data_solicitacao=self.request.query_params.get(
+                    "data_solicitacao"
+                ),
+            )
         return self.service_class.listar()
 
     def get_serializer_class(self):
