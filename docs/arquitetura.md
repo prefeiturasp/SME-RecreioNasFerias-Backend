@@ -26,10 +26,11 @@ Na prática, isso significa:
 |   |-- edicoes/
 |   |-- definicoes_polos/
 |   |-- inscricoes/
+|   |-- solicitacoes_cadastro/
+|   |-- polos/
 |   `-- integracoes/
 |       |-- coresso/
 |       `-- eol/
-|   |-- polos/
 |-- config/
 |-- docs/
 |-- requirements/
@@ -46,6 +47,7 @@ Na prática, isso significa:
 | `apps/inscricoes/` | inscrições e participantes |
 | `apps/polos/` | domínio de polos |
 | `apps/definicoes_polos/` | participação de polos em edições |
+| `apps/solicitacoes_cadastro/` | solicitações públicas de acesso de não servidores e fila administrativa |
 | `apps/integracoes/` | bordas externas, como CoreSSO e EOL |
 | `config/` | settings, URLs, ASGI e WSGI |
 | `scripts/` | entrypoints e bootstrap dos containers |
@@ -101,9 +103,18 @@ o aprofundamento do fluxo, do contrato e das permissões está em
 
 ## Apps de domínio
 
-`edicoes`, `definicoes_polos`, `polos` e `inscricoes` já possuem a estrutura do app, com `api/`, `models/`,
-`services/`, testes e migrations. O domínio de polos já popula unidades
-diretas a partir da EOL em `POST /api/v1/polos/popular/`.
+`edicoes`, `definicoes_polos`, `polos`, `inscricoes` e
+`solicitacoes_cadastro` organizam o domínio em `api/`, `models/`, `services/`,
+testes e migrations. As solicitações de cadastro usam uma entidade própria,
+separada de `core.Usuario`, e consultam dados individuais da unidade na EOL.
+O domínio de polos também popula unidades diretas a partir da EOL em
+`POST /api/v1/polos/popular/`.
+
+O envio de solicitação de não servidor é público e protegido por throttling; a
+fila e o detalhe são consultáveis por `ADMINISTRADOR_COCEU` e `GESTOR_DICEU`,
+enquanto apenas `ADMINISTRADOR_COCEU` pode alterar o perfil requerido. As
+regras e o contrato estão detalhados em
+`docs/dominios/solicitacoes_cadastro/index.rst`.
 
 Quando esses domínios crescerem, o detalhamento arquitetural deve evoluir em
 `docs/dominios/` em vez de inflar esta página.
