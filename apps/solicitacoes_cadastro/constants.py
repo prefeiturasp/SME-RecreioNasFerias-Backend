@@ -9,7 +9,13 @@ class StatusSolicitacao(models.TextChoices):
     PENDENTE_ANALISE = "pendente_analise", "Pendente de análise"
 
 
-PERFIS_NAO_SERVIDOR = ("USUARIO_UE", "GESTOR_POLO")
+class PerfilSolicitacao(models.TextChoices):
+    """Perfis de acesso que podem ser requeridos por não servidores."""
+
+    USUARIO_UE = "USUARIO_UE", "Rede Parceira"
+    GESTOR_POLO = "GESTOR_POLO", "Gestor de Polo"
+
+
 MENSAGEM_FALHA_SOLICITACAO = (
     "Não foi possível enviar sua solicitação. Tente novamente."
 )

@@ -8,7 +8,7 @@ from apps.integracoes.eol.port import DadosUnidadeEol
 from apps.solicitacoes_cadastro.constants import (
     MENSAGEM_CPF_JA_EXISTE,
     MENSAGEM_FALHA_SOLICITACAO,
-    PERFIS_NAO_SERVIDOR,
+    PerfilSolicitacao,
 )
 
 
@@ -40,7 +40,7 @@ def validar_cpf_disponivel(
 
 def validar_perfil_requerido(perfil: str) -> None:
     """Limita os perfis solicitáveis a Usuário UE e Gestor de Polo."""
-    if perfil not in PERFIS_NAO_SERVIDOR:
+    if perfil not in PerfilSolicitacao.values:
         raise ValidationError("Perfil de acesso inválido.")
 
 

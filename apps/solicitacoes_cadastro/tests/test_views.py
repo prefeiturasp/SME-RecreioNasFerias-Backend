@@ -58,6 +58,38 @@ def test_perfis_de_gestao_podem_listar_solicitacoes(
     assert response.data["results"][0]["uuid"] == str(solicitacao.uuid)
 
 
+def test_lista_aplica_filtros_informados(
+    cliente_com_perfil, solicitacao_factory
+):
+    solicitacao = solicitacao_factory(
+        nome_completo="Ana Pessoa",
+        dre_codigo="108700",
+        unidade_codigo="501685",
+    )
+    solicitacao_factory(
+        nome_completo="Outra Pessoa",
+        dre_codigo="108900",
+        unidade_codigo="093971",
+    )
+    client, _ = cliente_com_perfil("ADMINISTRADOR_COCEU")
+
+    response = client.get(
+        URL,
+        {
+            "nome": "Ana",
+            "status": "pendente_analise",
+            "dre_codigo": "108700",
+            "unidade_codigo": "501685",
+            "data_solicitacao": solicitacao.criado_em.date().isoformat(),
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [item["uuid"] for item in response.data["results"]] == [
+        str(solicitacao.uuid)
+    ]
+
+
 def test_gestor_polo_nao_pode_listar(cliente_com_perfil):
     client, _ = cliente_com_perfil("GESTOR_POLO")
 
@@ -162,9 +194,7 @@ def test_throttle_responde_429_com_mensagem_publica(api_client, monkeypatch):
     response = api_client.post(URL, payload(), format="json")
 
     assert response.status_code == status.HTTP_429_TOO_MANY_REQUESTS
-    assert str(response.data["detalhe"]).startswith(
-        MENSAGEM_FALHA_SOLICITACAO
-    )
+    assert str(response.data["detalhe"]).startswith(MENSAGEM_FALHA_SOLICITACAO)
 
 
 def test_retrieve_disponivel_para_gestor_diceu(
