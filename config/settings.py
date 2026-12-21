@@ -136,6 +136,7 @@ INSTALLED_APPS = [
     "apps.polos.apps.PolosConfig",
     "apps.definicoes_polos.apps.DefinicoesPolosConfig",
     "apps.inscricoes.apps.InscricoesConfig",
+    "apps.solicitacoes_cadastro.apps.SolicitacoesCadastroConfig",
 ]
 
 
@@ -265,6 +266,9 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "apps.core.exception_handler.tratar_excecoes_drf",
+    "DEFAULT_THROTTLE_RATES": {
+        "solicitacao_nao_servidor": "5/hour",
+    },
 }
 
 
