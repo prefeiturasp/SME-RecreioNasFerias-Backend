@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from django.db.models import QuerySet
 from drf_spectacular.utils import (
@@ -16,9 +16,11 @@ from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.serializers import BaseSerializer
 
 from apps.core.api.serializers.usuario_serializer import (
     ServidorConsultaSerializer,
+    UsuarioAtualizacaoSerializer,
     UsuarioCadastroSerializer,
     UsuarioListagemSerializer,
 )
@@ -106,6 +108,8 @@ def _resposta_erro_eol(exc: EolError) -> Response:
 class UsuarioViewSet(
     mixins.ListModelMixin,
     mixins.CreateModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
     viewsets.GenericViewSet,
 ):
     """Expõe a listagem, o cadastro e a consulta de servidores por RF."""
@@ -113,11 +117,18 @@ class UsuarioViewSet(
     queryset = Usuario.objects.none()
     serializer_class = UsuarioListagemSerializer
     permission_classes = [PermissaoUsuario]
+    lookup_field = "uuid"
     pagination_class = PaginacaoCustomizada
     service_class = UsuarioService
 
     def get_queryset(self) -> QuerySet[Usuario]:
         """Retorna os servidores filtrados pelo serviço de domínio."""
+        if getattr(self, "action", None) in (
+            "retrieve",
+            "update",
+            "partial_update",
+        ):
+            return self.service_class().listar()
         if getattr(self, "action", None) != "list":
             return Usuario.objects.none()
         parametros = self.request.query_params
@@ -128,6 +139,18 @@ class UsuarioViewSet(
             perfil_acesso=parametros.get("perfil_acesso"),
             email=parametros.get("email"),
             unidade_lotacao=parametros.get("unidade_lotacao"),
+        )
+
+    def get_serializer_class(self) -> type[UsuarioListagemSerializer]:
+        """Seleciona o contrato de atualização para a edição."""
+        if self.action in ("update", "partial_update"):
+            return UsuarioAtualizacaoSerializer
+        return UsuarioListagemSerializer
+
+    def perform_update(self, serializer: BaseSerializer[Any]) -> None:
+        """Atualiza o perfil por meio do serviço de domínio."""
+        serializer.instance = self.service_class().atualizar(
+            cast(Usuario, serializer.instance), **serializer.validated_data
         )
 
     @extend_schema(

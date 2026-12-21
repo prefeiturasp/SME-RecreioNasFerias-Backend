@@ -350,6 +350,24 @@ def test_criar_grava_cargo_novo_sem_permissao_de_login() -> None:
     assert usuario.unidade_lotacao == "COCEU"
 
 
+def test_atualizar_substitui_perfil_e_preserva_outros_vinculos() -> None:
+    usuario = UsuarioFactory.create()
+    outro_grupo = Group.objects.create(name="OUTRO_GRUPO")
+    usuario.groups.add(
+        Group.objects.get(name="ADMINISTRADOR_COCEU"), outro_grupo
+    )
+    eol = _EolFalso(servidor=_servidor_eol())
+
+    atualizado = _service(eol).atualizar(usuario, tipo_perfil="GESTOR_DICEU")
+
+    assert atualizado.pk == usuario.pk
+    assert set(atualizado.groups.values_list("name", flat=True)) == {
+        "GESTOR_DICEU",
+        "OUTRO_GRUPO",
+    }
+    assert eol.chamadas == []
+
+
 def test_criar_retorna_usuario_quando_envio_email_falha(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

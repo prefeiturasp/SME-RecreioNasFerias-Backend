@@ -13,6 +13,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
 
 from apps.core.models import CargoPermitido, Usuario
+from apps.core.permission_catalog import PERFIS
 from apps.core.validators import (
     MENSAGEM_SERVIDOR_DUPLICADO,
     validar_codigo_cargo_filtro,
@@ -170,6 +171,24 @@ class UsuarioService:
             .prefetch_related("groups")
             .get(pk=usuario.pk)
         )
+
+    def atualizar(
+        self, usuario: Usuario, *, tipo_perfil: str | None = None
+    ) -> Usuario:
+        """Substitui o perfil de acesso do servidor."""
+        codigo_perfil = validar_tipo_perfil(tipo_perfil)
+        grupo = Group.objects.get(name=codigo_perfil)
+        codigos_perfis = [perfil["codigo"] for perfil in PERFIS]
+
+        with transaction.atomic():
+            usuario = Usuario.objects.select_for_update().get(pk=usuario.pk)
+            perfis_anteriores = usuario.groups.filter(
+                name__in=codigos_perfis
+            ).exclude(pk=grupo.pk)
+            usuario.groups.remove(*perfis_anteriores)
+            usuario.groups.add(grupo)
+
+        return usuario
 
     @staticmethod
     def _montar_consulta(
