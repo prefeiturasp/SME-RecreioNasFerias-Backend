@@ -2,6 +2,42 @@
 
 import re
 
+from django.core.exceptions import ValidationError
+
+
+MENSAGEM_CPF_INVALIDO = "Informe um CPF válido."
+
+
+def normalizar_cpf(cpf: str | None) -> str:
+    """Retorna o CPF somente com os dígitos numéricos."""
+    return "".join(
+        caractere for caractere in (cpf or "") if caractere.isdigit()
+    )
+
+
+def validar_cpf(cpf: str) -> None:
+    """Valida formato e dígitos verificadores de um CPF completo."""
+    if not re.fullmatch(
+        r"\d{11}|\d{3}\.\d{3}\.\d{3}-\d{2}",
+        cpf,
+        flags=re.ASCII,
+    ):
+        raise ValidationError(MENSAGEM_CPF_INVALIDO)
+
+    digitos = normalizar_cpf(cpf)
+    if len(set(digitos)) == 1:
+        raise ValidationError(MENSAGEM_CPF_INVALIDO)
+
+    for tamanho in (9, 10):
+        soma = sum(
+            int(digitos[indice]) * (tamanho + 1 - indice)
+            for indice in range(tamanho)
+        )
+        verificador = (soma * 10) % 11
+        if verificador == 10:
+            verificador = 0
+        if verificador != int(digitos[tamanho]):
+            raise ValidationError(MENSAGEM_CPF_INVALIDO)
 
 def formatar_cpf(digitos: str) -> str:
     """Aplica a pontuação ao CPF de onze dígitos."""

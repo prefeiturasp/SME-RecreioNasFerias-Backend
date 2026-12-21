@@ -7,9 +7,30 @@ import factory
 from apps.core.models import CargoPermitido, Usuario
 from apps.definicoes_polos.models import DefinicaoPolo
 from apps.edicoes.models import Edicao
-from apps.polos.models import Polo
 from apps.inscricoes.constants import GrupoInscricao, TipoEstudante
 from apps.inscricoes.models import Inscricao
+from apps.polos.models import Polo
+from apps.solicitacoes_cadastro.constants import StatusSolicitacao
+from apps.solicitacoes_cadastro.models import SolicitacaoCadastroNaoServidor
+
+
+def cpf_valido_para_teste(semente: int) -> str:
+    """Gera um CPF válido e reproduzível para factories de teste."""
+    base = f"{semente:09d}"
+    primeiro = sum(
+        int(digito) * peso
+        for digito, peso in zip(base, range(10, 1, -1), strict=True)
+    )
+    digito_1 = (primeiro * 10) % 11
+    digito_1 = 0 if digito_1 == 10 else digito_1
+    parcial = f"{base}{digito_1}"
+    segundo = sum(
+        int(digito) * peso
+        for digito, peso in zip(parcial, range(11, 1, -1), strict=True)
+    )
+    digito_2 = (segundo * 10) % 11
+    digito_2 = 0 if digito_2 == 10 else digito_2
+    return f"{parcial}{digito_2}"
 
 
 class CargoPermitidoFactory(factory.django.DjangoModelFactory):
@@ -39,6 +60,26 @@ class UsuarioFactory(factory.django.DjangoModelFactory):
     nome_completo = "Usuário de Teste"
     email = factory.Sequence(lambda n: f"usuario{n}@teste.example")
     is_active = True
+
+
+class SolicitacaoCadastroNaoServidorFactory(factory.django.DjangoModelFactory):
+    """Cria solicitações válidas de cadastro de não servidor."""
+
+    class Meta:
+        """Configuração da factory de solicitações."""
+
+        model = SolicitacaoCadastroNaoServidor
+
+    nome_completo = factory.Sequence(lambda n: f"Pessoa Solicitante {n}")
+    cpf = factory.Sequence(lambda n: cpf_valido_para_teste(123456789 + n))
+    email = factory.Sequence(lambda n: f"pessoa{n}@example.com")
+    dre_codigo = "108700"
+    dre_nome = "DRE Teste"
+    unidade_codigo = "501685"
+    unidade_nome = "Unidade de Teste"
+    perfil_requerido = "USUARIO_UE"
+    eh_servidor = False
+    status = StatusSolicitacao.PENDENTE_ANALISE
 
 
 class EdicaoFactory(factory.django.DjangoModelFactory):
