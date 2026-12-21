@@ -113,7 +113,13 @@ def inscricao_eh_completa(inscricao: object) -> bool:
         campos_grupo = CAMPOS_GRUPO_EXTERNO
     else:
         return False
-    if not _preenchido(getattr(inscricao, campo_identificador, None)):
+    participante_migrante_sem_cpf = getattr(
+        inscricao, "participante_migrante_sem_cpf", False
+    )
+    if not (
+        tipo == TipoEstudante.ESTUDANTE_EXTERNO
+        and participante_migrante_sem_cpf
+    ) and not _preenchido(getattr(inscricao, campo_identificador, None)):
         return False
     if getattr(inscricao, "pode_ir_embora_sozinho", None) is not True and (
         not _preenchido(getattr(inscricao, "responsavel_retirada", None))
@@ -252,6 +258,34 @@ def validar_cpfs_distintos(inscricao: object) -> None:
     ):
         raise ValidationError({"cpf": MENSAGEM_CPFS_IGUAIS})
 
+def validar_participante_migrante_sem_cpf(inscricao: object) -> None:
+    """Padroniza os campos migratórios e limpa o RNM quando não aplicável."""
+    participante_migrante_sem_cpf = (
+        getattr(inscricao, "participante_migrante_sem_cpf", False) is True
+    )
+    registro_nacional_migratorio = (
+        getattr(inscricao, "registro_nacional_migratorio", "") or ""
+    )
+
+    if getattr(inscricao, "tipo_estudante", None) != (
+        TipoEstudante.ESTUDANTE_EXTERNO
+    ):
+        participante_migrante_sem_cpf = False
+        registro_nacional_migratorio = ""
+
+    if not participante_migrante_sem_cpf and registro_nacional_migratorio.strip():
+        registro_nacional_migratorio = ""
+
+    setattr(
+        inscricao,
+        "participante_migrante_sem_cpf",
+        participante_migrante_sem_cpf,
+    )
+    setattr(
+        inscricao,
+        "registro_nacional_migratorio",
+        registro_nacional_migratorio,
+    )
 
 def validar_informacoes_de_saude(inscricao: object) -> None:
     """Valida as informações de saúde do participante."""
@@ -363,6 +397,7 @@ def validar_inscricao(inscricao: object) -> None:
         validar_polo_e_dre,
         validar_unicidade,
         validar_cpfs_distintos,
+        validar_participante_migrante_sem_cpf,
         validar_informacoes_de_saude,
         validar_responsavel_pela_inscricao,
         validar_aceite_lgpd,

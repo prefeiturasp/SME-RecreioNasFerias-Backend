@@ -20,6 +20,7 @@ from apps.inscricoes.validators import (
     inscricao_eh_completa,
     validar_informacoes_de_saude,
     validar_inscricao,
+    validar_participante_migrante_sem_cpf,
     validar_polo_e_dre,
     validar_responsavel_pela_inscricao,
     validar_tipo_e_grupo,
@@ -154,6 +155,19 @@ def test_completude_exige_cpf_participante_de_externo(
     assert inscricao_eh_completa(inscricao) is False
 
 
+def test_completude_de_migrante_sem_cpf_nao_exige_cpf_participante(
+    inscricao_completa_factory,
+) -> None:
+    """Migrante sem CPF completa quando os demais campos estão preenchidos."""
+    inscricao = inscricao_completa_factory(
+        cpf_participante="",
+        participante_migrante_sem_cpf=True,
+    )
+
+    assert inscricao_eh_completa(inscricao) is True
+    assert inscricao.status == StatusInscricao.COMPLETA
+
+
 def test_valida_grupos_de_rede_e_aceita_grupo_maior(
     inscricao_completa_factory,
 ) -> None:
@@ -265,6 +279,42 @@ def test_unicidade_ignora_identificadores_vazios_e_o_proprio_registro(
     inscricao = inscricao_completa_factory(cpf="", codigo_eol="")
 
     assert validar_unicidade(inscricao) is None
+
+
+def test_migrante_sem_cpf_aceita_registro_nacional_migratorio() -> None:
+    """Um registro preenchido satisfaz a validação do participante migrante."""
+    inscricao = SimpleNamespace(
+        participante_migrante_sem_cpf=True,
+        registro_nacional_migratorio="RNM123",
+    )
+
+    assert validar_participante_migrante_sem_cpf(inscricao) is None
+
+
+def test_estudante_externo_limpa_campos_de_migrante() -> None:
+    """Campos migratórios são zerados para estudante externo."""
+    inscricao = SimpleNamespace(
+        tipo_estudante=TipoEstudante.ESTUDANTE_DA_REDE,
+        participante_migrante_sem_cpf=True,
+        registro_nacional_migratorio="RNM123",
+    )
+
+    assert validar_participante_migrante_sem_cpf(inscricao) is None
+    assert inscricao.participante_migrante_sem_cpf is False
+    assert inscricao.registro_nacional_migratorio == ""
+
+
+@pytest.mark.parametrize("participante_migrante_sem_cpf", [False, None])
+def test_limpa_registro_nacional_quando_nao_e_migrante_sem_cpf(
+    participante_migrante_sem_cpf: bool | None,
+) -> None:
+    inscricao = SimpleNamespace(
+        participante_migrante_sem_cpf=participante_migrante_sem_cpf,
+        registro_nacional_migratorio="RNM123",
+    )
+
+    assert validar_participante_migrante_sem_cpf(inscricao) is None
+    assert inscricao.registro_nacional_migratorio == ""
 
 
 @pytest.mark.parametrize(

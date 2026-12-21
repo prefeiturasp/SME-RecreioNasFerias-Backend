@@ -38,6 +38,32 @@ def test_serializer_basico_retorna_campos_e_choices(
     assert dados["status"] == StatusInscricao.RASCUNHO
 
 
+def test_serializer_expoe_e_aceita_dados_de_participante_migrante(
+    inscricao_factory,
+) -> None:
+    """Os campos de migração são expostos e graváveis no cadastro."""
+    inscricao = inscricao_factory(
+        participante_migrante_sem_cpf=True,
+        registro_nacional_migratorio="RNM123",
+    )
+    serializer = InscricaoCadastroSerializer(
+        data={
+            "participante_migrante_sem_cpf": True,
+            "registro_nacional_migratorio": "RNM456",
+        },
+        partial=True,
+    )
+
+    assert serializer.is_valid(), serializer.errors
+    assert serializer.validated_data["participante_migrante_sem_cpf"] is True
+    assert serializer.validated_data["registro_nacional_migratorio"] == (
+        "RNM456"
+    )
+    dados = InscricaoCadastroSerializer(inscricao).data
+    assert dados["participante_migrante_sem_cpf"] is True
+    assert dados["registro_nacional_migratorio"] == "RNM123"
+
+
 def test_serializer_basico_marca_status_e_metadados_como_somente_leitura(
     inscricao_factory,
 ) -> None:
