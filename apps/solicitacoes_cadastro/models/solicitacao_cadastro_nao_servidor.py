@@ -4,7 +4,7 @@ from django.db import models
 
 from apps.core.models.modelo_base import ModeloBase
 from apps.solicitacoes_cadastro.constants import (
-    PERFIS_NAO_SERVIDOR,
+    PerfilSolicitacao,
     StatusSolicitacao,
 )
 from apps.solicitacoes_cadastro.validators import validar_solicitacao_cadastro
@@ -20,11 +20,15 @@ class SolicitacaoCadastroNaoServidor(ModeloBase):
     dre_nome = models.CharField(max_length=255)
     unidade_codigo = models.CharField(max_length=50)
     unidade_nome = models.CharField(max_length=255)
+    unidade_sigla_tipo_escola = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+    )
     perfil_requerido = models.CharField(
         max_length=32,
-        choices=tuple(
-            (perfil, perfil) for perfil in PERFIS_NAO_SERVIDOR
-        ),
+        choices=PerfilSolicitacao.choices,
+        default=PerfilSolicitacao.USUARIO_UE,
     )
     eh_servidor = models.BooleanField(default=False, editable=False)
     status = models.CharField(
