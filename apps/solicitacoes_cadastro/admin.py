@@ -15,6 +15,7 @@ class SolicitacaoCadastroNaoServidorAdmin(admin.ModelAdmin):
         "email",
         "perfil_requerido",
         "status",
+        "unidade_sigla_tipo_escola",
         "criado_em",
     )
     list_filter = ("status", "perfil_requerido", "dre_codigo")
@@ -34,6 +35,7 @@ class SolicitacaoCadastroNaoServidorAdmin(admin.ModelAdmin):
         "dre_nome",
         "unidade_codigo",
         "unidade_nome",
+        "unidade_sigla_tipo_escola",
         "perfil_requerido",
         "status",
         "criado_em",
