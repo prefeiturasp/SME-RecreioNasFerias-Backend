@@ -259,11 +259,33 @@ def validar_cpfs_distintos(inscricao: object) -> None:
         raise ValidationError({"cpf": MENSAGEM_CPFS_IGUAIS})
 
 def validar_participante_migrante_sem_cpf(inscricao: object) -> None:
-    """Valida que se um participante não for migrante sem CPF, não deve ter o registro nacional migratório preenchido."""
-    participante_migrante_sem_cpf = getattr(inscricao, "participante_migrante_sem_cpf", False)
-    registro_nacional_migratorio = getattr(inscricao, "registro_nacional_migratorio", "")
+    """Padroniza os campos migratórios e limpa o RNM quando não aplicável."""
+    participante_migrante_sem_cpf = (
+        getattr(inscricao, "participante_migrante_sem_cpf", False) is True
+    )
+    registro_nacional_migratorio = (
+        getattr(inscricao, "registro_nacional_migratorio", "") or ""
+    )
+
+    if getattr(inscricao, "tipo_estudante", None) != (
+        TipoEstudante.ESTUDANTE_EXTERNO
+    ):
+        participante_migrante_sem_cpf = False
+        registro_nacional_migratorio = ""
+
     if not participante_migrante_sem_cpf and registro_nacional_migratorio.strip():
-        setattr(inscricao, "registro_nacional_migratorio", "")
+        registro_nacional_migratorio = ""
+
+    setattr(
+        inscricao,
+        "participante_migrante_sem_cpf",
+        participante_migrante_sem_cpf,
+    )
+    setattr(
+        inscricao,
+        "registro_nacional_migratorio",
+        registro_nacional_migratorio,
+    )
 
 def validar_informacoes_de_saude(inscricao: object) -> None:
     """Valida as informações de saúde do participante."""

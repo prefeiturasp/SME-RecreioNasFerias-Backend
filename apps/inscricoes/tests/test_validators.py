@@ -291,6 +291,19 @@ def test_migrante_sem_cpf_aceita_registro_nacional_migratorio() -> None:
     assert validar_participante_migrante_sem_cpf(inscricao) is None
 
 
+def test_estudante_externo_limpa_campos_de_migrante() -> None:
+    """Campos migratórios são zerados para estudante externo."""
+    inscricao = SimpleNamespace(
+        tipo_estudante=TipoEstudante.ESTUDANTE_DA_REDE,
+        participante_migrante_sem_cpf=True,
+        registro_nacional_migratorio="RNM123",
+    )
+
+    assert validar_participante_migrante_sem_cpf(inscricao) is None
+    assert inscricao.participante_migrante_sem_cpf is False
+    assert inscricao.registro_nacional_migratorio == ""
+
+
 @pytest.mark.parametrize("participante_migrante_sem_cpf", [False, None])
 def test_limpa_registro_nacional_quando_nao_e_migrante_sem_cpf(
     participante_migrante_sem_cpf: bool | None,
