@@ -1,6 +1,7 @@
 """Testes dos serializers de solicitações de cadastro."""
 
 import pytest
+from django.utils import timezone
 
 from apps.solicitacoes_cadastro.api.serializers import (
     SolicitacaoCadastroNaoServidorCreateSerializer,
@@ -57,14 +58,42 @@ def test_serializer_de_entrada_exige_todos_os_campos() -> None:
 def test_serializer_de_leitura_expoe_somente_campos_read_only(
     solicitacao_factory,
 ) -> None:
-    solicitacao = solicitacao_factory()
+    solicitacao = solicitacao_factory(
+        perfil_requerido="USUARIO_UE",
+        unidade_nome="Unidade de Teste",
+        unidade_sigla_tipo_escola="EMEF",
+    )
 
     serializer = SolicitacaoCadastroNaoServidorSerializer(solicitacao)
 
     assert serializer.data["uuid"] == str(solicitacao.uuid)
     assert serializer.data["cpf"] == solicitacao.cpf
+    assert serializer.data["cpf_anonimizado"]
+    assert serializer.data["perfil_requerido_label"] == "Rede Parceira"
+    assert serializer.data["status_label"] == "Pendente de análise"
+    assert serializer.data["sigla_tipo_escola"] == "EMEF"
+    assert (
+        serializer.data["nome_unidade_com_sigla_tipo_escola"]
+        == "EMEF Unidade de Teste"
+    )
+    assert serializer.data["criado_em_label"] == timezone.localtime(
+        solicitacao.criado_em
+    ).strftime("%d/%m/%Y")
     assert set(serializer.data) == set(
         SolicitacaoCadastroNaoServidorSerializer.Meta.fields
+    )
+
+
+def test_serializer_de_leitura_formata_nome_sem_sigla(solicitacao_factory):
+    solicitacao = solicitacao_factory(
+        unidade_nome="Unidade sem sigla", unidade_sigla_tipo_escola=""
+    )
+
+    serializer = SolicitacaoCadastroNaoServidorSerializer(solicitacao)
+
+    assert (
+        serializer.data["nome_unidade_com_sigla_tipo_escola"]
+        == "Unidade sem sigla"
     )
 
 

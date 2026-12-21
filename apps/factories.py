@@ -77,6 +77,7 @@ class SolicitacaoCadastroNaoServidorFactory(factory.django.DjangoModelFactory):
     dre_nome = "DRE Teste"
     unidade_codigo = "501685"
     unidade_nome = "Unidade de Teste"
+    unidade_sigla_tipo_escola = "EMEF"
     perfil_requerido = "USUARIO_UE"
     eh_servidor = False
     status = StatusSolicitacao.PENDENTE_ANALISE

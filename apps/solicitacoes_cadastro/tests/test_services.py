@@ -1,8 +1,11 @@
 """Testes dos casos de uso do domínio de solicitações."""
 
+from datetime import datetime
+
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
+from django.utils import timezone
 
 from apps.integracoes.eol.port import DadosUnidadeEol
 from apps.solicitacoes_cadastro.constants import MENSAGEM_CPF_JA_EXISTE
@@ -68,6 +71,7 @@ def test_criar_consulta_eol_e_guarda_snapshot(cpf_valido):
     assert solicitacao.email == "pessoa@example.com"
     assert solicitacao.dre_nome == "DRE EOL"
     assert solicitacao.unidade_nome == "Unidade EOL"
+    assert solicitacao.unidade_sigla_tipo_escola == "MOVA"
     assert solicitacao.eh_servidor is False
 
 
@@ -174,6 +178,44 @@ def test_listar_retorna_todas_as_solicitacoes(solicitacao_factory):
     solicitacao = solicitacao_factory()
 
     assert list(SolicitacaoCadastroService.listar()) == [solicitacao]
+
+
+def test_listar_aplica_filtros_de_nome_status_dre_unidade_e_data(
+    solicitacao_factory,
+):
+    solicitacao = solicitacao_factory(
+        nome_completo="Ana Pessoa",
+        status="pendente_analise",
+        dre_codigo="108700",
+        unidade_codigo="501685",
+    )
+    outra = solicitacao_factory(
+        nome_completo="Outra Pessoa",
+        status="pendente_analise",
+        dre_codigo="108900",
+        unidade_codigo="093971",
+    )
+    SolicitacaoCadastroNaoServidor.objects.filter(pk=solicitacao.pk).update(
+        criado_em=datetime(
+            2026, 12, 20, 12, tzinfo=timezone.get_current_timezone()
+        )
+    )
+    SolicitacaoCadastroNaoServidor.objects.filter(pk=outra.pk).update(
+        criado_em=datetime(
+            2026, 12, 19, 12, tzinfo=timezone.get_current_timezone()
+        ),
+        status="reprovada",
+    )
+
+    resultado = SolicitacaoCadastroService.listar(
+        nome="  ana  ",
+        status="pendente_analise",
+        dre_codigo="108700",
+        unidade_codigo="501685",
+        data_solicitacao="2026-12-20",
+    )
+
+    assert list(resultado) == [solicitacao]
 
 
 def test_atualizar_altera_somente_perfil(solicitacao_factory):
