@@ -70,6 +70,7 @@ class UsuarioListagemSerializer(serializers.ModelSerializer):
             "cargo",
             "perfis",
             "cpf_anonimizado",
+            "is_active",
         )
         read_only_fields = fields
 

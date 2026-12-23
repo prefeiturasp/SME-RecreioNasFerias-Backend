@@ -30,6 +30,7 @@ pytestmark = pytest.mark.django_db
 
 URL_USUARIOS = "/api/v1/servidores/"
 URL_CONSULTA = "/api/v1/servidores/consulta/"
+URL_ALTERAR_STATUS = "/api/v1/servidores/{uuid}/alterar_status/"
 DETALHE_NAO_AUTENTICADO = "Credenciais de autenticacao nao foram informadas."
 DETALHE_SEM_PERMISSAO = "Voce nao tem permissao para executar esta acao."
 
@@ -62,6 +63,69 @@ def cliente_com_permissao_de_cadastro(
     usuario.user_permissions.add(permissao)
     api_client.force_authenticate(user=usuario)
     return api_client
+
+
+@pytest.fixture
+def cliente_com_permissao_de_edicao(
+    api_client: APIClient,
+    usuario: Usuario,
+) -> APIClient:
+    """Autentica usuário com permissão para editar usuários."""
+    permissao = Permission.objects.get(
+        content_type__app_label="core",
+        codename="editar_usuarios",
+    )
+    usuario.user_permissions.add(permissao)
+    api_client.force_authenticate(user=usuario)
+    return api_client
+
+
+def test_alterar_status_inativa_servidor_sem_excluir_dados_ou_vinculos(
+    cliente_com_permissao_de_edicao: APIClient,
+) -> None:
+    """Inativa por UUID e mantém o registro e seus grupos."""
+    servidor = UsuarioFactory.create()
+    grupo, _ = Group.objects.get_or_create(name="GESTOR_DICEU")
+    servidor.groups.add(grupo)
+
+    response = cliente_com_permissao_de_edicao.post(
+        URL_ALTERAR_STATUS.format(uuid=servidor.uuid),
+    )
+
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    servidor.refresh_from_db()
+    assert servidor.is_active is False
+    assert servidor.groups.filter(pk=grupo.pk).exists()
+
+
+def test_alterar_status_ativa_servidor_inativo(
+    cliente_com_permissao_de_edicao: APIClient,
+) -> None:
+    """Ativa por UUID quando o servidor estava inativo."""
+    servidor = UsuarioFactory.create(is_active=False)
+
+    response = cliente_com_permissao_de_edicao.post(
+        URL_ALTERAR_STATUS.format(uuid=servidor.uuid),
+    )
+
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    servidor.refresh_from_db()
+    assert servidor.is_active is True
+
+
+def test_alterar_status_exige_permissao_de_edicao(
+    cliente_com_permissao_de_cadastro: APIClient,
+) -> None:
+    """Permissão de cadastro não autoriza alterar status de servidores."""
+    servidor = UsuarioFactory.create()
+
+    response = cliente_com_permissao_de_cadastro.post(
+        URL_ALTERAR_STATUS.format(uuid=servidor.uuid),
+    )
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    servidor.refresh_from_db()
+    assert servidor.is_active is True
 
 
 def test_filtra_usuarios_por_todos_os_parametros(
@@ -108,6 +172,7 @@ def test_filtra_usuarios_por_todos_os_parametros(
             "cpf": "12345678901",
             "cpf_anonimizado": "123.XXX.XXX-01",
             "unidade_lotacao": "COCEU",
+            "is_active": True,
             "cargo": {
                 "uuid": str(cargo.uuid),
                 "codigo_cargo": cargo.codigo_cargo,
