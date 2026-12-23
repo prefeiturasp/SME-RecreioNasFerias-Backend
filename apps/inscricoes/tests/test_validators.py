@@ -291,8 +291,8 @@ def test_migrante_sem_cpf_aceita_registro_nacional_migratorio() -> None:
     assert validar_participante_migrante_sem_cpf(inscricao) is None
 
 
-def test_estudante_externo_limpa_campos_de_migrante() -> None:
-    """Campos migratórios são zerados para estudante externo."""
+def test_estudante_da_rede_limpa_campos_de_migrante() -> None:
+    """Campos migratórios são zerados para estudante da rede."""
     inscricao = SimpleNamespace(
         tipo_estudante=TipoEstudante.ESTUDANTE_DA_REDE,
         participante_migrante_sem_cpf=True,
