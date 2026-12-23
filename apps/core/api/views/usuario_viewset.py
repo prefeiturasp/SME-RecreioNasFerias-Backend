@@ -117,9 +117,9 @@ class UsuarioViewSet(
     queryset = Usuario.objects.none()
     serializer_class = UsuarioListagemSerializer
     permission_classes = [PermissaoUsuario]
-    lookup_field = "uuid"
     pagination_class = PaginacaoCustomizada
     service_class = UsuarioService
+    lookup_field = "uuid"
 
     def get_queryset(self) -> QuerySet[Usuario]:
         """Retorna os servidores filtrados pelo serviço de domínio."""
@@ -127,6 +127,7 @@ class UsuarioViewSet(
             "retrieve",
             "update",
             "partial_update",
+            "alterar_status",
         ):
             return self.service_class().listar()
         if getattr(self, "action", None) != "list":
@@ -190,6 +191,38 @@ class UsuarioViewSet(
             UsuarioListagemSerializer(usuario).data,
             status=status.HTTP_201_CREATED,
         )
+
+    @extend_schema(
+        summary="Altera status do servidor",
+        description=(
+            "Altera o status do servidor para ativo/inativo."
+        ),
+        tags=["Usuários"],
+        request=None,
+        responses={
+            204: OpenApiResponse(description="Status do servidor alterado."),
+            401: OpenApiResponse(description="Não autenticado."),
+            403: OpenApiResponse(
+                description="Sem permissão para editar usuários."
+            ),
+            404: OpenApiResponse(description="Servidor não encontrado."),
+        },
+    )
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="alterar_status",
+        url_name="alterar_status",
+    )
+    def alterar_status(
+        self,
+        request: Request,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Response:
+        """Altera o status do servidor identificado pelo UUID."""
+        self.service_class().alterar_status(self.get_object())
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @extend_schema(
         summary="Consulta servidor por RF",
