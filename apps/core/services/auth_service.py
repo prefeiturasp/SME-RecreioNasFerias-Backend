@@ -38,6 +38,10 @@ class CargoNaoAutorizadoError(Exception):
     """Indica que nenhum cargo efetivo do usuário está autorizado."""
 
 
+class UsuarioInativoError(Exception):
+    """Indica que um usuário inativo tentou iniciar uma sessão."""
+
+
 class AuthService:
     """Orquestra o login via CoreSSO e a sincronização local do usuário."""
 
@@ -136,7 +140,13 @@ class AuthService:
         ).first()
 
         if usuario is None:
-            usuario = usuario_model(username=identidade.rf, rf=identidade.rf)
+            usuario = usuario_model(
+                username=identidade.rf,
+                rf=identidade.rf,
+                is_active=True,
+            )
+        elif not usuario.is_active:
+            raise UsuarioInativoError("O usuário está inativo.")
 
         usuario.username = identidade.rf
         usuario.rf = identidade.rf
@@ -144,7 +154,6 @@ class AuthService:
         usuario.email = identidade.email or ""
         usuario.cpf = identidade.cpf or ""
         usuario.cargo_permitido = cargo_permitido
-        usuario.is_active = True
         usuario.last_login = timezone.now()
 
         with transaction.atomic():

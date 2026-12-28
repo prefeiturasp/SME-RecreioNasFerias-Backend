@@ -101,6 +101,12 @@ class UsuarioService:
 
         return consulta
 
+    @staticmethod
+    def alterar_status(usuario: Usuario) -> None:
+        """Altera o status do usuário para ativo/inativo."""
+        usuario.is_active = not usuario.is_active
+        usuario.save(update_fields=["is_active", "atualizado_em"])
+
     def consultar_por_rf(self, rf: str | None) -> ServidorConsultado:
         """Recupera na EOL o servidor do RF informado."""
         rf_informado = validar_rf_informado(rf)
