@@ -536,7 +536,8 @@ class EolAdapter(EolPort):
             situacao_matricula=self._texto(payload.get("situacaoMatricula")),
             data_situacao=self._texto(payload.get("dataSituacao")),
             data_nascimento=self._formatar_data(
-                payload.get("dataNascimento"),
+                payload.get("dataNascimentoAluno")
+                or payload.get("dataNascimento"),
             ),
             numero_aluno_chamada=self._texto(
                 payload.get("numeroAlunoChamada"),

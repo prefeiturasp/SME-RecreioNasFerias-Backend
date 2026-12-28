@@ -932,6 +932,25 @@ def test_listar_alunos_formata_data_de_nascimento() -> None:
     assert aluno.data_nascimento == "2013-10-16"
 
 
+def test_listar_alunos_por_cpf_prioriza_data_nascimento_aluno() -> None:
+    """Na consulta por responsável, ``dataNascimentoAluno`` vem antes de ``dataNascimento``."""
+    client = FakeClient(
+        alunos_por_cpf=[
+            {
+                "codigoAluno": 8665752,
+                "dataNascimento": "1985-04-15T00:00:00",
+                "dataNascimentoAluno": "2025-02-27T00:00:00",
+            },
+        ],
+    )
+
+    aluno = EolAdapter(client=client).listar_alunos_por_cpf_responsavel(
+        "02858965129",
+    )[0]
+
+    assert aluno.data_nascimento == "2025-02-27"
+
+
 def test_obter_informacoes_aluno_normaliza_endereco() -> None:
     """Achata o endereço e formata o CEP numérico."""
     client = FakeClient(informacoes=_informacoes_brutas())
