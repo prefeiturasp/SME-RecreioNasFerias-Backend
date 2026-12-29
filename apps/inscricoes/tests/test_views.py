@@ -19,13 +19,17 @@ from apps.inscricoes.api.serializers import (
 from apps.inscricoes.api.views.inscricao_viewset import InscricaoViewSet
 from apps.inscricoes.constants import (
     GrupoInscricao,
+    SituacaoInscricaoEstudante,
     StatusInscricao,
     TipoEscola,
     TipoEstudante,
 )
 from apps.inscricoes.exceptions import InscricaoExistenteError
 from apps.inscricoes.models import Inscricao
-from apps.inscricoes.services.inscricao_service import InscricaoService
+from apps.inscricoes.services.inscricao_service import (
+    EstudanteCpfResponsavel,
+    InscricaoService,
+)
 from apps.inscricoes.validators import (
     MENSAGEM_ACEITE_LGPD_OBRIGATORIO,
     MENSAGEM_CPF_NAO_ENCONTRADO,
@@ -1142,78 +1146,60 @@ def test_participante_cpf_exige_autenticacao(api_client) -> None:
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-def test_participante_cpf_devolve_nome(
+def test_participante_cpf_devolve_a_lista(
     cliente_autenticado,
     monkeypatch,
 ) -> None:
-    """O GET devolve só os campos que preenchem o formulário."""
-    participante = _participante()
+    """O GET devolve os estudantes distintos e a situação da inscrição."""
+    disponivel = _estudante_cpf()
+    rascunho = _estudante_cpf(
+        codigo_eol="7000001",
+        nome_participante="OUTRO ALUNO",
+        selecionavel=False,
+        inscricao_uuid="11111111-1111-1111-1111-111111111111",
+        status_inscricao=StatusInscricao.RASCUNHO,
+        situacao=SituacaoInscricaoEstudante.RASCUNHO.label,
+    )
 
-    def _consultar(
+    def _listar(
         _self: InscricaoService,
         cpf: str | None,
-    ) -> ParticipanteRedeEol:
+    ) -> tuple[EstudanteCpfResponsavel, ...]:
         assert cpf == "12345678909"
-        return participante
+        return (disponivel, rascunho)
 
     monkeypatch.setattr(
         InscricaoService,
-        "consultar_participante_por_cpf",
-        _consultar,
+        "listar_estudantes_por_cpf_responsavel",
+        _listar,
     )
 
-    with freeze_time("2026-10-16 12:00:00"):
-        response = cliente_autenticado.get(
-            f"{URL}participante-cpf/",
-            {"cpf": "12345678909"},
-        )
+    response = cliente_autenticado.get(
+        f"{URL}participante-cpf/",
+        {"cpf": "12345678909"},
+    )
 
     assert response.status_code == status.HTTP_200_OK
-    assert set(response.data) == {
-        "codigo_eol",
-        "nome_participante",
-        "data_nascimento",
-        "idade",
-        "responsavel_nome",
-        "responsavel_nome_social",
-        "cep",
-        "tipo_logradouro",
-        "logradouro",
-        "numero",
-        "complemento",
-        "bairro",
-        "cidade",
-        "telefone_contato_1",
-        "telefone_contato_2",
-        "email",
-        "nome_turma",
-        "ano",
-        "unidade_educacional",
-        "unidade_educacional_codigo_eol",
-        "unidade_educacional_tipo",
-    }
-    assert response.data["codigo_eol"] == "6034178"
-    assert response.data["nome_participante"] == "ANNA JULIA ARAUJO SA"
-    assert response.data["responsavel_nome"] == "SAMARA LIMA ARAUJO"
-    assert response.data["data_nascimento"] == "2013-10-16"
-    assert response.data["idade"] == 13
-    assert response.data["cep"] == "08411-010"
-    assert response.data["logradouro"] == "DA PASSAGEM FUNDA"
-    assert response.data["numero"] == "72"
-    assert response.data["bairro"] == "VILA SANTA CRUZ ZONA LESTE"
-    assert response.data["cidade"] == "SAO PAULO"
-    assert response.data["telefone_contato_1"] == ""
-    assert response.data["email"] == ""
-    assert response.data["telefone_contato_2"] == ""
-    assert response.data["responsavel_nome_social"] == ""
-    assert response.data["complemento"] == ""
-    assert response.data["nome_turma"] == "7C"
-    assert response.data["ano"] == "7"
-    assert response.data["unidade_educacional"] == (
-        "EMEF - EMEF Professora Teste"
-    )
-    assert response.data["unidade_educacional_codigo_eol"] == "094633"
-    assert response.data["unidade_educacional_tipo"] == "EMEF"
+    assert response.data == [
+        {
+            "codigo_eol": "6034178",
+            "nome_participante": "ANNA JULIA ARAUJO SA",
+            "data_nascimento": "2013-10-16",
+            "inscricao_uuid": None,
+            "status": None,
+            "situacao": SituacaoInscricaoEstudante.DISPONIVEL.label,
+            "selecionavel": True,
+        },
+        {
+            "codigo_eol": "7000001",
+            "nome_participante": "OUTRO ALUNO",
+            "data_nascimento": "2013-10-16",
+            "inscricao_uuid": "11111111-1111-1111-1111-111111111111",
+            "status": StatusInscricao.RASCUNHO,
+            "situacao": SituacaoInscricaoEstudante.RASCUNHO.label,
+            "selecionavel": False,
+        },
+    ]
 
 
 def test_participante_cpf_nao_encontrado_nao_grava(
@@ -1222,16 +1208,16 @@ def test_participante_cpf_nao_encontrado_nao_grava(
 ) -> None:
     """CPF ausente na SME responde 400 e não cria inscrição."""
 
-    def _consultar(
+    def _listar(
         _self: InscricaoService,
         cpf: str | None,
-    ) -> ParticipanteRedeEol:
+    ) -> tuple[EstudanteCpfResponsavel, ...]:
         raise ValidationError({"cpf": MENSAGEM_CPF_NAO_ENCONTRADO})
 
     monkeypatch.setattr(
         InscricaoService,
-        "consultar_participante_por_cpf",
-        _consultar,
+        "listar_estudantes_por_cpf_responsavel",
+        _listar,
     )
 
     response = cliente_autenticado.get(
@@ -1250,16 +1236,16 @@ def test_participante_cpf_retorna_erro_de_configuracao(
 ) -> None:
     """Falha de configuração da EOL retorna HTTP 500."""
 
-    def _consultar(
+    def _listar(
         _self: InscricaoService,
         cpf: str | None,
-    ) -> ParticipanteRedeEol:
+    ) -> tuple[EstudanteCpfResponsavel, ...]:
         raise EolConfigError("config")
 
     monkeypatch.setattr(
         InscricaoService,
-        "consultar_participante_por_cpf",
-        _consultar,
+        "listar_estudantes_por_cpf_responsavel",
+        _listar,
     )
 
     response = cliente_autenticado.get(f"{URL}participante-cpf/")
@@ -1279,22 +1265,43 @@ def test_participante_cpf_retorna_erro_de_integracao(
 ) -> None:
     """Falhas externas da EOL retornam HTTP 502."""
 
-    def _consultar(
+    def _listar(
         _self: InscricaoService,
         cpf: str | None,
-    ) -> ParticipanteRedeEol:
+    ) -> tuple[EstudanteCpfResponsavel, ...]:
         raise erro
 
     monkeypatch.setattr(
         InscricaoService,
-        "consultar_participante_por_cpf",
-        _consultar,
+        "listar_estudantes_por_cpf_responsavel",
+        _listar,
     )
 
     response = cliente_autenticado.get(f"{URL}participante-cpf/")
 
     assert response.status_code == status.HTTP_502_BAD_GATEWAY
     assert response.data == {"detalhe": str(erro)}
+
+
+def _estudante_cpf(
+    *,
+    codigo_eol: str = "6034178",
+    nome_participante: str = "ANNA JULIA ARAUJO SA",
+    selecionavel: bool = True,
+    inscricao_uuid: str | None = None,
+    status_inscricao: str | None = None,
+    situacao: str = SituacaoInscricaoEstudante.DISPONIVEL.label,
+) -> EstudanteCpfResponsavel:
+    """Monta um estudante da listagem por CPF."""
+    return EstudanteCpfResponsavel(
+        codigo_eol=codigo_eol,
+        nome_participante=nome_participante,
+        data_nascimento="2013-10-16",
+        inscricao_uuid=inscricao_uuid,
+        status=status_inscricao,
+        situacao=situacao,
+        selecionavel=selecionavel,
+    )
 
 
 def test_verificar_cpf_participante_exige_autenticacao(api_client) -> None:
