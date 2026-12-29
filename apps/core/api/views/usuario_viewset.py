@@ -140,6 +140,7 @@ class UsuarioViewSet(
             perfil_acesso=parametros.get("perfil_acesso"),
             email=parametros.get("email"),
             unidade_lotacao=parametros.get("unidade_lotacao"),
+            status=parametros.get("status"),
         )
 
     def get_serializer_class(self) -> type[UsuarioListagemSerializer]:

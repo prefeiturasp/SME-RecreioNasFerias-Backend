@@ -68,6 +68,7 @@ class UsuarioService:
         perfil_acesso: str | None = None,
         email: str | None = None,
         unidade_lotacao: str | None = None,
+        status: str | None = None,
     ) -> QuerySet[Usuario]:
         """Lista usuários com os filtros informados combinados por AND."""
         consulta = (
@@ -98,7 +99,9 @@ class UsuarioService:
             consulta = consulta.filter(
                 unidade_lotacao__icontains=unidade_lotacao
             )
-
+        status = _normalizar(status)
+        if status:
+            consulta = consulta.filter(is_active=status.lower() == "ativo")
         return consulta
 
     @staticmethod

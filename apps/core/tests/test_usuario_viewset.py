@@ -10,7 +10,42 @@ from apps.core.api.views.usuario_viewset import (
     _resposta_erro_eol,
 )
 from apps.core.models import Usuario
+from apps.factories import UsuarioFactory
 from apps.integracoes.eol.exceptions import EolError
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("filtro_status", "status_esperado"),
+    [("ativo", True), ("inativo", False)],
+)
+def test_listagem_filtra_usuarios_por_status(
+    filtro_status: str,
+    status_esperado: bool,
+) -> None:
+    """A listagem aplica o filtro de status enviado na query string."""
+    esperado = UsuarioFactory.create(
+        rf="RF-STATUS-1",
+        is_active=status_esperado,
+    )
+    outro = UsuarioFactory.create(
+        rf="RF-STATUS-2",
+        is_active=not status_esperado,
+    )
+    view = UsuarioViewSet()
+    view.action_map = {"get": "list"}
+    view.action = "list"
+    view.request = view.initialize_request(
+        APIRequestFactory().get(
+            "/api/v1/servidores/",
+            {"status": filtro_status},
+        )
+    )
+
+    resultado = list(view.get_queryset())
+
+    assert esperado in resultado
+    assert outro not in resultado
 
 
 def test_get_queryset_fora_da_listagem_retorna_queryset_vazio() -> None:
