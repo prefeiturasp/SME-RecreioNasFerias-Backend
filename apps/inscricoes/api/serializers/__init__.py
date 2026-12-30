@@ -1,18 +1,19 @@
 """Serializers HTTP do domínio de inscrições."""
 
+from apps.inscricoes.api.serializers.estudante_cpf_serializer import (
+    EstudanteCpfSerializer,
+)
+from apps.inscricoes.api.serializers.inscricao_historico_serializer import (
+    InscricaoHistoricoSerializer,
+)
 from apps.inscricoes.api.serializers.inscricao_serializer import (
-    InscricaoDetalheSerializer,
     InscricaoCadastroSerializer,
+    InscricaoDetalheSerializer,
     InscricaoListagemSerializer,
     PoloElegivelSerializer,
 )
-
 from apps.inscricoes.api.serializers.participante_rede_serializer import (
     ParticipanteRedeSerializer,
-)
-
-from apps.inscricoes.api.serializers.inscricao_historico_serializer import (
-    InscricaoHistoricoSerializer,
 )
 
 __all__ = [
@@ -22,4 +23,5 @@ __all__ = [
     "ParticipanteRedeSerializer",
     "PoloElegivelSerializer",
     "InscricaoHistoricoSerializer",
+    "EstudanteCpfSerializer",
 ]

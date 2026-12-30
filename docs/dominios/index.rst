@@ -12,4 +12,5 @@ pedem contexto além da visão operacional geral.
    edicoes/index
    inscricoes/index
    permissionamento/index
+   solicitacoes_cadastro/index
    integracoes/index

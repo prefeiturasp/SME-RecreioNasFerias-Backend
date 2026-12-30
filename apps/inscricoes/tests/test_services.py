@@ -1,7 +1,8 @@
 """Testes dos casos de uso de inscrições."""
 
+from collections.abc import Callable
 from datetime import date
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -10,6 +11,7 @@ from freezegun import freeze_time
 from apps.edicoes.constants import StatusEdicao
 from apps.inscricoes.constants import (
     GrupoInscricao,
+    SituacaoInscricaoEstudante,
     StatusInscricao,
     TipoEstudante,
 )
@@ -23,7 +25,7 @@ from apps.inscricoes.validators import (
     MENSAGEM_EOL_NAO_ENCONTRADO,
 )
 from apps.integracoes.eol.adapter import EolAdapter
-from apps.integracoes.eol.port import EolPort
+from apps.integracoes.eol.port import AlunoEol, EolPort
 from apps.polos.constants import GestaoPolo, StatusPolo, TipoPolo
 
 pytestmark = pytest.mark.django_db
@@ -530,3 +532,304 @@ def test_service_inscricao_retorna_erro_nao_ha_edicao_com_inscricoes_abertas() -
         inscricao.criar()
         
     assert contexto.value.message_dict["edicao"] == ["Não há edição com inscrições abertas."]
+
+
+class _PortaAlunosCpf:
+    """Porta falsa que devolve a lista de alunos do CPF."""
+
+    def __init__(self, alunos: tuple[AlunoEol, ...]) -> None:
+        """Guarda os alunos e registra o CPF consultado."""
+        self.alunos = alunos
+        self.chamadas: list[str] = []
+
+    def listar_alunos_por_cpf_responsavel(
+        self,
+        cpf: str,
+    ) -> tuple[AlunoEol, ...]:
+        """Registra o CPF e devolve a lista configurada."""
+        self.chamadas.append(cpf)
+        return self.alunos
+
+
+def _aluno(
+    *,
+    codigo_aluno: int = 6034178,
+    nome_aluno: str = "ANNA JULIA ARAUJO SA",
+    data_nascimento: str = "2013-10-16",
+) -> AlunoEol:
+    """Monta um aluno normalizado só com os campos usados na listagem."""
+    return AlunoEol(
+        codigo_aluno=codigo_aluno,
+        tipo_turno=0,
+        ano_letivo=2026,
+        nome_aluno=nome_aluno,
+        nome_social_aluno="",
+        codigo_situacao_matricula=1,
+        situacao_matricula="Ativo",
+        data_situacao="",
+        data_nascimento=data_nascimento,
+        numero_aluno_chamada="",
+        codigo_turma=1,
+        nome_responsavel="SAMARA LIMA ARAUJO",
+        tipo_responsavel="",
+        celular_responsavel="",
+        data_atualizacao_contato="",
+        codigo_tipo_turma=0,
+        turma_nome="",
+        etapa_ensino="",
+        ciclo_ensino="",
+        desc_etapa_ensino="",
+        desc_ciclo_ensino="",
+        data_atualizacao_tabela="",
+    )
+
+
+def _edicao_vigente(edicao_factory: Callable[..., Any]) -> Any:
+    """Cria a edição ativa usada pelos testes de situação."""
+    return edicao_factory(
+        data_inicio=date(2026, 7, 15),
+        data_fim=date(2026, 7, 31),
+        inscricoes_inicio=date(2026, 7, 1),
+        inscricoes_fim=date(2026, 7, 14),
+    )
+
+
+def test_service_lista_estudante_unico_disponivel() -> None:
+    """Estudante sem inscrição fica disponível e o CPF vai limpo à porta."""
+    porta = _PortaAlunosCpf((_aluno(),))
+    service = InscricaoService(eol=cast(EolPort, porta))
+
+    estudantes = service.listar_estudantes_por_cpf_responsavel(
+        "  12345678909  "
+    )
+
+    assert porta.chamadas == ["12345678909"]
+    assert len(estudantes) == 1
+    assert estudantes[0].codigo_eol == "6034178"
+    assert estudantes[0].nome_participante == "ANNA JULIA ARAUJO SA"
+    assert estudantes[0].data_nascimento == "2013-10-16"
+    assert estudantes[0].inscricao_uuid is None
+    assert estudantes[0].status is None
+    assert estudantes[0].situacao == (
+        SituacaoInscricaoEstudante.DISPONIVEL.label
+    )
+    assert estudantes[0].selecionavel is True
+
+
+def test_service_deduplica_o_mesmo_codigo_eol() -> None:
+    """Repetições do mesmo código EOL permanecem um único estudante."""
+    porta = _PortaAlunosCpf(
+        (
+            _aluno(nome_aluno="Primeiro", data_nascimento="2010-01-01"),
+            _aluno(nome_aluno="Segundo", data_nascimento="2011-02-02"),
+        )
+    )
+    service = InscricaoService(eol=cast(EolPort, porta))
+
+    estudantes = service.listar_estudantes_por_cpf_responsavel("12345678909")
+
+    assert len(estudantes) == 1
+    assert estudantes[0].nome_participante == "Primeiro"
+    assert estudantes[0].data_nascimento == "2010-01-01"
+    assert estudantes[0].selecionavel is True
+
+
+def test_service_lista_estudantes_distintos_na_ordem_da_eol() -> None:
+    """Códigos diferentes entram todos, na ordem da primeira ocorrência."""
+    porta = _PortaAlunosCpf(
+        (
+            _aluno(codigo_aluno=10, nome_aluno="Primeiro"),
+            _aluno(codigo_aluno=20, nome_aluno="Segundo"),
+            _aluno(codigo_aluno=10, nome_aluno="Primeiro de novo"),
+        )
+    )
+    service = InscricaoService(eol=cast(EolPort, porta))
+
+    estudantes = service.listar_estudantes_por_cpf_responsavel("12345678909")
+
+    assert [estudante.codigo_eol for estudante in estudantes] == [
+        "10",
+        "20",
+    ]
+    assert [estudante.nome_participante for estudante in estudantes] == [
+        "Primeiro",
+        "Segundo",
+    ]
+
+
+def test_service_ignora_codigo_eol_zero() -> None:
+    """Código ausente ou zero não conta como estudante vinculado."""
+    porta = _PortaAlunosCpf(
+        (_aluno(codigo_aluno=0), _aluno(codigo_aluno=6034178))
+    )
+    service = InscricaoService(eol=cast(EolPort, porta))
+
+    estudantes = service.listar_estudantes_por_cpf_responsavel("12345678909")
+
+    assert [estudante.codigo_eol for estudante in estudantes] == ["6034178"]
+
+
+def test_service_recusa_cpf_em_branco_na_listagem_de_estudantes() -> None:
+    """CPF vazio ou ausente não consulta a EOL."""
+    porta = _PortaAlunosCpf((_aluno(),))
+    service = InscricaoService(eol=cast(EolPort, porta))
+
+    with pytest.raises(ValidationError) as vazio:
+        service.listar_estudantes_por_cpf_responsavel("   ")
+    with pytest.raises(ValidationError) as ausente:
+        service.listar_estudantes_por_cpf_responsavel(None)
+
+    assert vazio.value.message_dict["cpf"] == [MENSAGEM_CPF_OBRIGATORIO]
+    assert ausente.value.message_dict["cpf"] == [MENSAGEM_CPF_OBRIGATORIO]
+    assert porta.chamadas == []
+
+
+def test_service_recusa_cpf_sem_estudante_util() -> None:
+    """Lista vazia ou só com código zero responde CPF não encontrado."""
+    vazia = _PortaAlunosCpf(())
+    service = InscricaoService(eol=cast(EolPort, vazia))
+
+    with pytest.raises(ValidationError) as sem_aluno:
+        service.listar_estudantes_por_cpf_responsavel("000")
+
+    assert sem_aluno.value.message_dict["cpf"] == [MENSAGEM_CPF_NAO_ENCONTRADO]
+    assert vazia.chamadas == ["000"]
+
+    zerada = _PortaAlunosCpf((_aluno(codigo_aluno=0),))
+    service = InscricaoService(eol=cast(EolPort, zerada))
+    with pytest.raises(ValidationError) as sem_codigo:
+        service.listar_estudantes_por_cpf_responsavel("000")
+
+    assert sem_codigo.value.message_dict["cpf"] == [
+        MENSAGEM_CPF_NAO_ENCONTRADO
+    ]
+
+
+def test_service_marca_inscricao_rascunho(
+    edicao_factory,
+    inscricao_factory,
+) -> None:
+    """Rascunho na edição vigente bloqueia a seleção e devolve o uuid."""
+    with freeze_time("2026-07-10 12:00:00"):
+        edicao = _edicao_vigente(edicao_factory)
+        inscricao = inscricao_factory(
+            edicao=edicao,
+            codigo_eol="6034178",
+        )
+        porta = _PortaAlunosCpf((_aluno(),))
+        service = InscricaoService(eol=cast(EolPort, porta))
+
+        estudantes = service.listar_estudantes_por_cpf_responsavel(
+            "12345678909"
+        )
+
+    assert inscricao.status == StatusInscricao.RASCUNHO
+    assert estudantes[0].inscricao_uuid == str(inscricao.uuid)
+    assert estudantes[0].status == StatusInscricao.RASCUNHO
+    assert estudantes[0].situacao == SituacaoInscricaoEstudante.RASCUNHO.label
+    assert estudantes[0].selecionavel is False
+
+
+def test_service_marca_inscricao_completa(
+    edicao_factory,
+    inscricao_completa_factory,
+) -> None:
+    """Inscrição completa na edição vigente fica como realizada."""
+    with freeze_time("2026-07-10 12:00:00"):
+        edicao = _edicao_vigente(edicao_factory)
+        inscricao = inscricao_completa_factory(
+            edicao=edicao,
+            codigo_eol="6034178",
+        )
+        porta = _PortaAlunosCpf((_aluno(),))
+        service = InscricaoService(eol=cast(EolPort, porta))
+
+        estudantes = service.listar_estudantes_por_cpf_responsavel(
+            "12345678909"
+        )
+
+    assert inscricao.status == StatusInscricao.COMPLETA
+    assert estudantes[0].inscricao_uuid == str(inscricao.uuid)
+    assert estudantes[0].status == StatusInscricao.COMPLETA
+    assert estudantes[0].situacao == (
+        SituacaoInscricaoEstudante.REALIZADA.label
+    )
+    assert estudantes[0].selecionavel is False
+
+
+def test_service_marca_inscricao_cancelada_como_realizada(
+    edicao_factory,
+    inscricao_completa_factory,
+) -> None:
+    """Cancelada continua ocupando a edição e não pode ser selecionada."""
+    with freeze_time("2026-07-10 12:00:00"):
+        edicao = _edicao_vigente(edicao_factory)
+        inscricao = inscricao_completa_factory(
+            edicao=edicao,
+            codigo_eol="6034178",
+        )
+        inscricao.status = StatusInscricao.CANCELADA
+        inscricao.save()
+        porta = _PortaAlunosCpf((_aluno(),))
+        service = InscricaoService(eol=cast(EolPort, porta))
+
+        estudantes = service.listar_estudantes_por_cpf_responsavel(
+            "12345678909"
+        )
+
+    assert estudantes[0].inscricao_uuid == str(inscricao.uuid)
+    assert estudantes[0].status == StatusInscricao.CANCELADA
+    assert estudantes[0].situacao == (
+        SituacaoInscricaoEstudante.REALIZADA.label
+    )
+    assert estudantes[0].selecionavel is False
+
+
+def test_service_ignora_inscricao_fora_da_edicao_vigente(
+    edicao_factory,
+    inscricao_factory,
+) -> None:
+    """Inscrição de edição que não está ativa deixa o estudante disponível."""
+    with freeze_time("2026-06-01 12:00:00"):
+        edicao = edicao_factory(
+            data_inicio=date(2026, 8, 1),
+            data_fim=date(2026, 8, 31),
+            inscricoes_inicio=date(2026, 7, 1),
+            inscricoes_fim=date(2026, 7, 20),
+        )
+        inscricao_factory(edicao=edicao, codigo_eol="6034178")
+        porta = _PortaAlunosCpf((_aluno(),))
+        service = InscricaoService(eol=cast(EolPort, porta))
+
+        estudantes = service.listar_estudantes_por_cpf_responsavel(
+            "12345678909"
+        )
+
+    assert estudantes[0].inscricao_uuid is None
+    assert estudantes[0].status is None
+    assert estudantes[0].selecionavel is True
+
+
+def test_service_prefere_inscricao_completa_sobre_rascunho(
+    edicao_factory,
+    inscricao_factory,
+    inscricao_completa_factory,
+) -> None:
+    """Completa prevalece mesmo quando o rascunho foi gravado depois."""
+    with freeze_time("2026-07-10 12:00:00"):
+        edicao = _edicao_vigente(edicao_factory)
+        completa = inscricao_completa_factory(
+            edicao=edicao,
+            codigo_eol="6034178",
+        )
+        inscricao_factory(edicao=edicao, codigo_eol="6034178")
+        porta = _PortaAlunosCpf((_aluno(),))
+        service = InscricaoService(eol=cast(EolPort, porta))
+
+        estudantes = service.listar_estudantes_por_cpf_responsavel(
+            "12345678909"
+        )
+
+    assert estudantes[0].inscricao_uuid == str(completa.uuid)
+    assert estudantes[0].status == StatusInscricao.COMPLETA
+    assert estudantes[0].selecionavel is False

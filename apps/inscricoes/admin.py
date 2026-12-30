@@ -26,6 +26,8 @@ class InscricaoAdminForm(forms.ModelForm):
             "polo",
             "tipo_estudante",
             "grupo",
+            "participante_migrante_sem_cpf",
+            "registro_nacional_migratorio",
             "codigo_eol",
             "cpf",
             "cpf_participante",

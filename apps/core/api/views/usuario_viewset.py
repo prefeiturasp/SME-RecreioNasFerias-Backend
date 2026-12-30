@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from django.db.models import QuerySet
 from drf_spectacular.utils import (
@@ -16,9 +16,11 @@ from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.serializers import BaseSerializer
 
 from apps.core.api.serializers.usuario_serializer import (
     ServidorConsultaSerializer,
+    UsuarioAtualizacaoSerializer,
     UsuarioCadastroSerializer,
     UsuarioListagemSerializer,
 )
@@ -106,6 +108,8 @@ def _resposta_erro_eol(exc: EolError) -> Response:
 class UsuarioViewSet(
     mixins.ListModelMixin,
     mixins.CreateModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
     viewsets.GenericViewSet,
 ):
     """Expõe a listagem, o cadastro e a consulta de servidores por RF."""
@@ -115,9 +119,17 @@ class UsuarioViewSet(
     permission_classes = [PermissaoUsuario]
     pagination_class = PaginacaoCustomizada
     service_class = UsuarioService
+    lookup_field = "uuid"
 
     def get_queryset(self) -> QuerySet[Usuario]:
         """Retorna os servidores filtrados pelo serviço de domínio."""
+        if getattr(self, "action", None) in (
+            "retrieve",
+            "update",
+            "partial_update",
+            "alterar_status",
+        ):
+            return self.service_class().listar()
         if getattr(self, "action", None) != "list":
             return Usuario.objects.none()
         parametros = self.request.query_params
@@ -128,6 +140,19 @@ class UsuarioViewSet(
             perfil_acesso=parametros.get("perfil_acesso"),
             email=parametros.get("email"),
             unidade_lotacao=parametros.get("unidade_lotacao"),
+            status=parametros.get("status"),
+        )
+
+    def get_serializer_class(self) -> type[UsuarioListagemSerializer]:
+        """Seleciona o contrato de atualização para a edição."""
+        if self.action in ("update", "partial_update"):
+            return UsuarioAtualizacaoSerializer
+        return UsuarioListagemSerializer
+
+    def perform_update(self, serializer: BaseSerializer[Any]) -> None:
+        """Atualiza o perfil por meio do serviço de domínio."""
+        serializer.instance = self.service_class().atualizar(
+            cast(Usuario, serializer.instance), **serializer.validated_data
         )
 
     @extend_schema(
@@ -167,6 +192,38 @@ class UsuarioViewSet(
             UsuarioListagemSerializer(usuario).data,
             status=status.HTTP_201_CREATED,
         )
+
+    @extend_schema(
+        summary="Altera status do servidor",
+        description=(
+            "Altera o status do servidor para ativo/inativo."
+        ),
+        tags=["Usuários"],
+        request=None,
+        responses={
+            204: OpenApiResponse(description="Status do servidor alterado."),
+            401: OpenApiResponse(description="Não autenticado."),
+            403: OpenApiResponse(
+                description="Sem permissão para editar usuários."
+            ),
+            404: OpenApiResponse(description="Servidor não encontrado."),
+        },
+    )
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="alterar_status",
+        url_name="alterar_status",
+    )
+    def alterar_status(
+        self,
+        request: Request,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Response:
+        """Altera o status do servidor identificado pelo UUID."""
+        self.service_class().alterar_status(self.get_object())
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @extend_schema(
         summary="Consulta servidor por RF",

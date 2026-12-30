@@ -31,6 +31,7 @@ from apps.core.services import (
     AuthAuditService,
     AuthService,
     CargoNaoAutorizadoError,
+    UsuarioInativoError,
 )
 from apps.integracoes.coresso.exceptions import (
     CoressoAutenticacaoError,
@@ -123,7 +124,7 @@ class LoginView(APIView):
                 str(exc),
                 status.HTTP_401_UNAUTHORIZED,
             )
-        except CargoNaoAutorizadoError as exc:
+        except (CargoNaoAutorizadoError, UsuarioInativoError) as exc:
             auth_audit_service.registrar_tentativa_login(
                 request,
                 sucesso=False,

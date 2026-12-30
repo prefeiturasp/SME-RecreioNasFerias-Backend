@@ -23,6 +23,7 @@ from apps.polos.api.serializers import (
     PoloSerializer,
     PopularUnidadesDiretasSerializer,
     TipoEscolaSerializer,
+    UnidadeEolSerializer,
 )
 from apps.polos.models import Polo
 from apps.polos.permissions import PermissaoPolo
@@ -182,17 +183,26 @@ class PoloViewSet(viewsets.ModelViewSet):
     @extend_schema(
         summary="Lista DREs",
         description=(
-            "Lista as Diretorias Regionais de Educação disponíveis na EOL."
+            "Lista publicamente as Diretorias Regionais de Educação "
+            "disponíveis na EOL, sem exigir autenticação."
         ),
         tags=["Polos"],
         responses={
             200: DreSerializer(many=True),
+            500: OpenApiResponse(description="Erro de configuração da EOL."),
             502: OpenApiResponse(description="Falha na integração com a EOL."),
         },
     )
-    @action(detail=False, methods=["get"], url_path="dres", url_name="dres")
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path="dres",
+        url_name="dres",
+        authentication_classes=[],
+        permission_classes=[],
+    )
     def dres(self, request) -> Response:
-        """Retorna as DREs normalizadas pela integração EOL."""
+        """Retorna publicamente as DREs normalizadas pela integração EOL."""
         try:
             dres = self.service_class().listar_dres()
         except EolConfigError as exc:
@@ -206,6 +216,61 @@ class PoloViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_502_BAD_GATEWAY,
             )
         return Response(DreSerializer(dres, many=True).data)
+
+    @extend_schema(
+        summary="Lista unidades por DRE",
+        description=(
+            "Lista as unidades da DRE e consulta os dados detalhados de "
+            "cada unidade no EOL. A rota é pública."
+        ),
+        tags=["Polos"],
+        parameters=[
+            OpenApiParameter(
+                name="codigo_dre",
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                description="Código EOL da DRE.",
+                required=True,
+            ),
+        ],
+        responses={
+            200: UnidadeEolSerializer(many=True),
+            400: OpenApiResponse(description="Código da DRE obrigatório."),
+            500: OpenApiResponse(description="Erro de configuração da EOL."),
+            502: OpenApiResponse(description="Falha na integração com a EOL."),
+        },
+    )
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path="unidades-da-dre",
+        url_name="unidades-da-dre",
+        authentication_classes=[],
+        permission_classes=[],
+    )
+    def unidades_da_dre(self, request) -> Response:
+        """Lista unidades de uma DRE sem exigir autenticação."""
+        codigo_dre = (request.query_params.get("codigo_dre") or "").strip()
+        if not codigo_dre:
+            return Response(
+                {"detalhe": "Informe o código EOL da DRE."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            unidades = self.service_class().listar_unidades_por_dre(
+                codigo_dre
+            )
+        except EolConfigError as exc:
+            return Response(
+                {"detalhe": str(exc)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        except (EolIndisponivelError, EolContratoError) as exc:
+            return Response(
+                {"detalhe": str(exc)},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        return Response(UnidadeEolSerializer(unidades, many=True).data)
 
     @extend_schema(
         summary="Popula polos diretos",

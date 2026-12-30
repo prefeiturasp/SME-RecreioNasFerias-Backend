@@ -1,13 +1,15 @@
 Polos
 =====
 
-Esta página documenta a população de polos de gestão direta a partir da
-integração EOL.
+Esta página documenta a população de polos de gestão direta e os catálogos
+públicos de DREs e unidades por DRE disponibilizados pela integração EOL.
 
 Visão resumida
 --------------
 
 - endpoint: ``POST /api/v1/polos/popular/``
+- catálogos públicos: ``GET /api/v1/polos/dres/`` e
+  ``GET /api/v1/polos/unidades-da-dre/``
 - orquestração: ``PoloService.popular_unidades_diretas()``
 - integração consumida: ``EolPort`` em ``apps/integracoes/eol/``
 - persistência: tabela ``polos_polo``, com ``gestao=direta`` e
@@ -59,6 +61,34 @@ Resposta em snake_case:
 
 Falhas de configuração da EOL retornam ``500``. Indisponibilidade ou
 quebra de contrato retornam ``502``, no padrão ``{"detalhe": "..."}``.
+
+Consulta pública de unidades por DRE
+------------------------------------
+
+``GET /api/v1/polos/unidades-da-dre/?codigo_dre={codigo}`` não exige
+autenticação. O parâmetro ``codigo_dre`` é obrigatório. A resposta é uma
+lista sem paginação com ``codigo_eol``, ``nome_escola``,
+``sigla_tipo_escola``, ``nome_dre``, ``sigla_dre`` e ``codigo_dre``.
+
+A integração consulta o catálogo rápido
+``/api/DREs/{codigo_dre}/unidades/codigo-integracao``, usa ``codigoUe`` para
+buscar os dados detalhados de cada unidade pelo código EOL e normaliza os
+resultados. Todas as unidades da DRE são retornadas, sem aplicar o filtro de
+tipos elegíveis ao Recreio.
+Unidades sem detalhes disponíveis preservam os valores encontrados no
+catálogo CoreSSO. Os resultados são ordenados pelo nome e pelo código EOL.
+
+Código da DRE ausente ou vazio retorna ``400``. Falha de configuração da EOL
+retorna ``500``; indisponibilidade ou resposta fora do contrato retorna
+``502``.
+
+Consulta pública de DREs
+------------------------
+
+``GET /api/v1/polos/dres/`` não exige autenticação nem permissão RBAC. A
+resposta continua sendo uma lista normalizada de DREs com ``codigo_dre``,
+``nome_dre`` e ``sigla_dre``. Falha de configuração da EOL retorna ``500``;
+indisponibilidade ou resposta fora do contrato retorna ``502``.
 
 Tipos de unidade elegíveis
 --------------------------

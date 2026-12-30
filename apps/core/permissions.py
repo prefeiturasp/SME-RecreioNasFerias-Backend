@@ -37,6 +37,7 @@ class PermissaoUsuario(PermissaoPorAcao):
     """Aplica a matriz RBAC às ações de usuários."""
 
     recurso = "usuarios"
+    acoes_por_view = {"alterar_status": "change"}
 
 
 class PermissaoConsultaPerfis(BasePermission):

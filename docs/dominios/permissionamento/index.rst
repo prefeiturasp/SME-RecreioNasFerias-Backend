@@ -32,10 +32,9 @@ participantes. Exportação e recursos ainda sem endpoints ficam fora do catálo
 até que suas rotas sejam implementadas. As permissões de CRUD de usuários já
 estão disponíveis para o futuro endpoint de gestão de usuários.
 
-A consulta ``GET /api/v1/polos/dres/`` possui a permissão específica
-``core.visualizar_dres``. Ela é concedida aos perfis com consulta de polos e a
-``USUARIO_UE``, permitindo buscar DREs durante o cadastro de inscrições sem
-conceder ao perfil Usuário UE acesso geral às rotas de polos.
+A consulta ``GET /api/v1/polos/dres/`` é pública e não exige autenticação nem
+permissão RBAC. A permissão ``core.visualizar_dres`` continua cadastrada e
+associada a perfis, mas não controla essa rota pública.
 
 .. list-table:: Permissões por perfil
    :header-rows: 1

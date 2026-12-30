@@ -239,6 +239,13 @@ class EolPort(ABC):
         """Lista o catálogo bruto de unidades escolares."""
 
     @abstractmethod
+    def listar_unidades_por_dre(
+        self,
+        codigo_dre: str,
+    ) -> tuple[UnidadeEol, ...]:
+        """Lista unidades da DRE, enriquecidas com os dados detalhados."""
+
+    @abstractmethod
     def obter_dados_unidade(self, codigo_eol: str) -> DadosUnidadeEol | None:
         """Obtém os dados detalhados de uma unidade pelo código EOL."""
 

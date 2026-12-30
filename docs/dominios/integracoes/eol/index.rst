@@ -8,7 +8,9 @@ aluno da rede pelo código EOL.
 Visão resumida
 --------------
 
-- endpoints externos: ``GET /api/DREs``, ``GET /api/escolas/tiposEscolas``,
+- endpoints externos: ``GET /api/DREs``,
+  ``GET /api/DREs/{codigo_dre}/unidades/codigo-integracao``,
+  ``GET /api/escolas/tiposEscolas``,
   ``GET /api/escolas/*``, ``GET /api/alunos/alunos``,
   ``GET /api/alunos/{codigoAluno}/informacoes`` e
   ``GET /api/turmas/{codigo}/dados``
@@ -20,9 +22,11 @@ Visão resumida
 Contrato externo consumido
 --------------------------
 
-A integração consome oito endpoints, todos com o header ``x-api-eol-key``:
+A integração consome nove endpoints, todos com o header ``x-api-eol-key``:
 
 - ``GET /api/DREs`` — catálogo de Diretorias Regionais de Educação
+- ``GET /api/DREs/{codigo_dre}/unidades/codigo-integracao`` — códigos e nomes
+  das unidades vinculadas à DRE
 - ``GET /api/escolas/tiposEscolas`` — catálogo de tipos de escola
 - ``GET /api/escolas/todas-unidades`` — catálogo bruto de unidades escolares
 - ``GET /api/escolas/dados/{eol}`` — dados detalhados da unidade
@@ -47,6 +51,11 @@ Para unidades:
 - ``nomeDRE``
 - ``siglaDRE``
 - ``codigoDRE``
+
+Para unidades consultadas por DRE, o catálogo CoreSSO retorna
+``codigoUe``, ``nomeUe`` e ``codigoIntegracao``. O adaptador usa o código e o
+nome como base e consulta ``/api/escolas/dados/{eol}`` para obter os campos
+normalizados. ``codigoIntegracao`` não faz parte do contrato interno.
 
 Para tipos de escola:
 
@@ -196,6 +205,8 @@ O ``EolPort`` expõe as operações que o domínio consome:
 - ``listar_dres()``
 - ``listar_tipos_escola()``
 - ``listar_todas_unidades()``
+- ``listar_unidades_por_dre(codigo_dre)`` — lista e enriquece as unidades
+  vinculadas à DRE
 - ``obter_dados_unidade(codigo_eol)``
 - ``obter_nome_diretor(codigo_eol, codigo_cargo=None)``
 - ``filtrar_unidades_recreio(unidades)``

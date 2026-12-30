@@ -13,6 +13,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
 
 from apps.core.models import CargoPermitido, Usuario
+from apps.core.permission_catalog import PERFIS
 from apps.core.validators import (
     MENSAGEM_SERVIDOR_DUPLICADO,
     validar_codigo_cargo_filtro,
@@ -67,6 +68,7 @@ class UsuarioService:
         perfil_acesso: str | None = None,
         email: str | None = None,
         unidade_lotacao: str | None = None,
+        status: str | None = None,
     ) -> QuerySet[Usuario]:
         """Lista usuários com os filtros informados combinados por AND."""
         consulta = (
@@ -97,8 +99,16 @@ class UsuarioService:
             consulta = consulta.filter(
                 unidade_lotacao__icontains=unidade_lotacao
             )
-
+        status = _normalizar(status)
+        if status:
+            consulta = consulta.filter(is_active=status.lower() == "ativo")
         return consulta
+
+    @staticmethod
+    def alterar_status(usuario: Usuario) -> None:
+        """Altera o status do usuário para ativo/inativo."""
+        usuario.is_active = not usuario.is_active
+        usuario.save(update_fields=["is_active", "atualizado_em"])
 
     def consultar_por_rf(self, rf: str | None) -> ServidorConsultado:
         """Recupera na EOL o servidor do RF informado."""
@@ -170,6 +180,24 @@ class UsuarioService:
             .prefetch_related("groups")
             .get(pk=usuario.pk)
         )
+
+    def atualizar(
+        self, usuario: Usuario, *, tipo_perfil: str | None = None
+    ) -> Usuario:
+        """Substitui o perfil de acesso do servidor."""
+        codigo_perfil = validar_tipo_perfil(tipo_perfil)
+        grupo = Group.objects.get(name=codigo_perfil)
+        codigos_perfis = [perfil["codigo"] for perfil in PERFIS]
+
+        with transaction.atomic():
+            usuario = Usuario.objects.select_for_update().get(pk=usuario.pk)
+            perfis_anteriores = usuario.groups.filter(
+                name__in=codigos_perfis
+            ).exclude(pk=grupo.pk)
+            usuario.groups.remove(*perfis_anteriores)
+            usuario.groups.add(grupo)
+
+        return usuario
 
     @staticmethod
     def _montar_consulta(

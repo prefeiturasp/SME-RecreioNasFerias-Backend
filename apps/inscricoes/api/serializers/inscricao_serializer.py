@@ -77,6 +77,8 @@ class InscricaoCadastroSerializer(serializers.ModelSerializer):
             "aluno_rede_municipal",
             "grupo",
             "grupo_label",
+            "participante_migrante_sem_cpf",
+            "registro_nacional_migratorio",
             "codigo_eol",
             "cpf",
             "cpf_participante",

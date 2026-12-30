@@ -30,6 +30,7 @@ from apps.core.services import (
     AuthenticatedSessionData,
     AuthService,
     CargoNaoAutorizadoError,
+    UsuarioInativoError,
 )
 from apps.integracoes.coresso.exceptions import (
     CoressoAutenticacaoError,
@@ -283,6 +284,30 @@ def test_auth_service_bloqueia_quando_nao_ha_cargo_autorizado() -> None:
         service.login(TEST_RF, TEST_AUTH_INPUT)
 
 
+def test_login_nao_reativa_usuario_inativo() -> None:
+    """Usuário inativado não volta a ficar ativo ao autenticar no CoreSSO."""
+    cargo = CargoPermitido.objects.create(
+        codigo_cargo=8800205,
+        descricao_cargo="CARGO AUTORIZADO",
+    )
+    usuario = Usuario.objects.create_user(
+        TEST_RF,
+        TEST_EMAIL,
+        TEST_AUTH_INPUT,
+        rf=TEST_RF,
+        cargo_permitido=cargo,
+        is_active=False,
+    )
+    identidade = _identidade(CargoCoresso(8800205, "CARGO AUTORIZADO"))
+    service = AuthService(coresso=FakeCoresso(identidade))
+
+    with pytest.raises(UsuarioInativoError):
+        service.login(TEST_RF, TEST_AUTH_INPUT)
+
+    usuario.refresh_from_db()
+    assert usuario.is_active is False
+
+
 def _identidade(*cargos_efetivos: CargoCoresso) -> CoressoIdentity:
     """Monta uma identidade CoreSSO com os cargos efetivos informados."""
     return CoressoIdentity(
@@ -473,6 +498,7 @@ def test_login_view_usa_contrato_de_resposta_previsto(
     [
         (CoressoAutenticacaoError("credenciais inválidas"), 401),
         (CargoNaoAutorizadoError("cargo não autorizado"), 403),
+        (UsuarioInativoError("O usuário está inativo."), 403),
         (CoressoIndisponivelError("CoreSSO indisponível"), 502),
         (CoressoContratoError("resposta inválida"), 502),
         (CoressoConfigError("configuração inválida"), 500),

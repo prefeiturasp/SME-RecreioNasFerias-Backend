@@ -86,6 +86,13 @@ class PoloService:
         """Lista DREs normalizadas pela integração EOL."""
         return self.eol.listar_dres()
 
+    def listar_unidades_por_dre(
+        self,
+        codigo_dre: str,
+    ) -> tuple[UnidadeEol, ...]:
+        """Lista unidades de uma DRE pela integração EOL."""
+        return self.eol.listar_unidades_por_dre(codigo_dre)
+
     def listar(
         self,
         *,

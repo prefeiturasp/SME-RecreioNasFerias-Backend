@@ -30,6 +30,7 @@ pytestmark = pytest.mark.django_db
 
 URL_USUARIOS = "/api/v1/servidores/"
 URL_CONSULTA = "/api/v1/servidores/consulta/"
+URL_ALTERAR_STATUS = "/api/v1/servidores/{uuid}/alterar_status/"
 DETALHE_NAO_AUTENTICADO = "Credenciais de autenticacao nao foram informadas."
 DETALHE_SEM_PERMISSAO = "Voce nao tem permissao para executar esta acao."
 
@@ -62,6 +63,69 @@ def cliente_com_permissao_de_cadastro(
     usuario.user_permissions.add(permissao)
     api_client.force_authenticate(user=usuario)
     return api_client
+
+
+@pytest.fixture
+def cliente_com_permissao_de_edicao(
+    api_client: APIClient,
+    usuario: Usuario,
+) -> APIClient:
+    """Autentica usuário com permissão para editar usuários."""
+    permissao = Permission.objects.get(
+        content_type__app_label="core",
+        codename="editar_usuarios",
+    )
+    usuario.user_permissions.add(permissao)
+    api_client.force_authenticate(user=usuario)
+    return api_client
+
+
+def test_alterar_status_inativa_servidor_sem_excluir_dados_ou_vinculos(
+    cliente_com_permissao_de_edicao: APIClient,
+) -> None:
+    """Inativa por UUID e mantém o registro e seus grupos."""
+    servidor = UsuarioFactory.create()
+    grupo, _ = Group.objects.get_or_create(name="GESTOR_DICEU")
+    servidor.groups.add(grupo)
+
+    response = cliente_com_permissao_de_edicao.post(
+        URL_ALTERAR_STATUS.format(uuid=servidor.uuid),
+    )
+
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    servidor.refresh_from_db()
+    assert servidor.is_active is False
+    assert servidor.groups.filter(pk=grupo.pk).exists()
+
+
+def test_alterar_status_ativa_servidor_inativo(
+    cliente_com_permissao_de_edicao: APIClient,
+) -> None:
+    """Ativa por UUID quando o servidor estava inativo."""
+    servidor = UsuarioFactory.create(is_active=False)
+
+    response = cliente_com_permissao_de_edicao.post(
+        URL_ALTERAR_STATUS.format(uuid=servidor.uuid),
+    )
+
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    servidor.refresh_from_db()
+    assert servidor.is_active is True
+
+
+def test_alterar_status_exige_permissao_de_edicao(
+    cliente_com_permissao_de_cadastro: APIClient,
+) -> None:
+    """Permissão de cadastro não autoriza alterar status de servidores."""
+    servidor = UsuarioFactory.create()
+
+    response = cliente_com_permissao_de_cadastro.post(
+        URL_ALTERAR_STATUS.format(uuid=servidor.uuid),
+    )
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    servidor.refresh_from_db()
+    assert servidor.is_active is True
 
 
 def test_filtra_usuarios_por_todos_os_parametros(
@@ -108,6 +172,7 @@ def test_filtra_usuarios_por_todos_os_parametros(
             "cpf": "12345678901",
             "cpf_anonimizado": "123.XXX.XXX-01",
             "unidade_lotacao": "COCEU",
+            "is_active": True,
             "cargo": {
                 "uuid": str(cargo.uuid),
                 "codigo_cargo": cargo.codigo_cargo,
@@ -530,3 +595,68 @@ def test_cadastro_exige_permissao_de_criar(
 
     assert response.status_code == status.HTTP_403_FORBIDDEN
     assert response.data == {"detalhe": DETALHE_SEM_PERMISSAO}
+
+
+def test_consulta_e_atualiza_perfil_do_servidor(
+    cliente_autenticado: APIClient,
+) -> None:
+    servidor = UsuarioFactory.create(
+        nome_completo="Ana Silva",
+        email="ana@example.org",
+        cpf="12345678901",
+        unidade_lotacao="COCEU",
+        cargo_permitido=CargoPermitidoFactory.create(),
+    )
+    servidor.groups.add(Group.objects.get(name="ADMINISTRADOR_COCEU"))
+    url = f"{URL_USUARIOS}{servidor.uuid}/"
+
+    consulta = cliente_autenticado.get(url)
+    assert consulta.status_code == status.HTTP_200_OK
+    assert consulta.data["uuid"] == str(servidor.uuid)
+    assert consulta.data["perfis"][0]["codigo"] == "ADMINISTRADOR_COCEU"
+
+    resposta = cliente_autenticado.put(
+        url,
+        {"tipo_perfil": "GESTOR_DICEU", "rf": "1111111", "cpf": "00000000000"},
+        format="json",
+    )
+
+    assert resposta.status_code == status.HTTP_200_OK
+    assert resposta.data == {
+        **consulta.data,
+        "perfis": [{"codigo": "GESTOR_DICEU", "nome": "Gestor DICEU"}],
+    }
+    servidor = Usuario.objects.get(pk=servidor.pk)
+    assert servidor.has_perm("core.visualizar_usuarios")
+    assert not servidor.has_perm("core.editar_usuarios")
+
+
+@pytest.mark.parametrize("dados", [{}, {"tipo_perfil": "INVALIDO"}])
+def test_atualizacao_rejeita_perfil_invalido(
+    cliente_autenticado: APIClient, dados: dict[str, str]
+) -> None:
+    servidor = UsuarioFactory.create()
+    servidor.groups.add(Group.objects.get(name="GESTOR_DICEU"))
+
+    resposta = cliente_autenticado.patch(
+        f"{URL_USUARIOS}{servidor.uuid}/", dados, format="json"
+    )
+
+    assert resposta.status_code == status.HTTP_400_BAD_REQUEST
+    assert list(servidor.groups.values_list("name", flat=True)) == [
+        "GESTOR_DICEU"
+    ]
+
+
+def test_atualizacao_exige_permissao_de_editar(
+    cliente_com_permissao_de_consulta: APIClient,
+) -> None:
+    servidor = UsuarioFactory.create()
+
+    resposta = cliente_com_permissao_de_consulta.put(
+        f"{URL_USUARIOS}{servidor.uuid}/",
+        {"tipo_perfil": "GESTOR_DICEU"},
+        format="json",
+    )
+
+    assert resposta.status_code == status.HTTP_403_FORBIDDEN

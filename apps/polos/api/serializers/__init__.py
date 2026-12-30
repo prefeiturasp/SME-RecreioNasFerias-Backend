@@ -14,6 +14,9 @@ from apps.polos.api.serializers.popular_polos_serializer import (
 from apps.polos.api.serializers.tipo_escola_serializer import (
     TipoEscolaSerializer,
 )
+from apps.polos.api.serializers.unidade_eol_serializer import (
+    UnidadeEolSerializer,
+)
 
 __all__ = [
     "DreSerializer",
@@ -22,4 +25,5 @@ __all__ = [
     "PopularUnidadesDiretasSerializer",
     "TipoEscolaSerializer",
     "DadosUnidadeSerializer",
+    "UnidadeEolSerializer",
 ]

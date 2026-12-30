@@ -19,4 +19,5 @@ urlpatterns = [
     path(API_V1, include("apps.polos.api.urls")),
     path(API_V1, include("apps.definicoes_polos.api.urls")),
     path(API_V1, include("apps.inscricoes.api.urls")),
+    path(API_V1, include("apps.solicitacoes_cadastro.api.urls")),
 ]

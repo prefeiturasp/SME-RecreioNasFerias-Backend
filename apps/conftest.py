@@ -1,6 +1,7 @@
 """Fixtures compartilhadas dos testes da aplicação."""
 
 from datetime import date, timedelta
+from itertools import count
 
 import pytest
 from django.contrib.auth.models import Group, Permission
@@ -11,9 +12,37 @@ from apps.factories import (
     EdicaoFactory,
     InscricaoFactory,
     PoloFactory,
+    SolicitacaoCadastroNaoServidorFactory,
     UsuarioFactory,
+    cpf_valido_para_teste,
 )
 from apps.inscricoes.constants import TipoEscola, TipoEstudante
+
+
+@pytest.fixture
+def cpf_valido():
+    """Disponibiliza CPFs válidos e diferentes em cada chamada do teste."""
+    sequencia = count(123456789)
+    return lambda: cpf_valido_para_teste(next(sequencia))
+
+
+@pytest.fixture
+def solicitacao_factory():
+    """Disponibiliza a factory compartilhada de solicitações."""
+    return SolicitacaoCadastroNaoServidorFactory
+
+
+@pytest.fixture
+def cliente_com_perfil(api_client, usuario):
+    """Autentica o cliente com o perfil indicado para testes de RBAC."""
+
+    def autenticar(perfil: str):
+        grupo, _ = Group.objects.get_or_create(name=perfil)
+        usuario.groups.add(grupo)
+        api_client.force_authenticate(user=usuario)
+        return api_client, usuario
+
+    return autenticar
 
 
 @pytest.fixture
